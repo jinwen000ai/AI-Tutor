@@ -22,6 +22,7 @@ models/companion/*.glb
 models/companion/*.blend
 models/companion/*.png
 models/companion/*.zip
+models/companion/whale-maid/
 models/ggml-base.bin
 runtime-tools/
 archive/pre-rust-reference/frontend/node_modules/

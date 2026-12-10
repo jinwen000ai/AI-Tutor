@@ -13,6 +13,9 @@ pub struct Props {
     pub audio: Value,
     pub ui_language: String,
     pub generating: bool,
+    /// Whale framing: "stage" (head to knees) on home, "bust" while talking.
+    #[prop_or("stage")]
+    pub framing: &'static str,
 }
 
 pub enum Msg {
@@ -36,6 +39,32 @@ pub struct RobotCompanion {
     character: String,
     node: NodeRef,
     _timer: Interval,
+}
+
+const CHARACTER_KEY: &str = "ai-tutor-companion-character";
+
+/// The companion the child last chose: Xiao Lan the whale unless they
+/// switched to Xiao Yu the robot. Only this browser remembers the choice.
+pub fn stored_character() -> &'static str {
+    let robot = web_sys::window()
+        .and_then(|window| window.local_storage().ok().flatten())
+        .and_then(|storage| storage.get_item(CHARACTER_KEY).ok().flatten())
+        .is_some_and(|value| value == "robot");
+    if robot {
+        "robot"
+    } else {
+        "whale"
+    }
+}
+
+/// Display name of the chosen companion, for copy outside the stage itself.
+pub fn companion_name(en: bool) -> &'static str {
+    match (stored_character() == "robot", en) {
+        (true, true) => "Xiao Yu",
+        (true, false) => "小宇",
+        (false, true) => "Xiao Lan",
+        (false, false) => "小澜",
+    }
 }
 
 fn now() -> f64 {
@@ -104,11 +133,7 @@ impl Component for RobotCompanion {
     type Properties = Props;
     fn create(ctx: &Context<Self>) -> Self {
         let link = ctx.link().clone();
-        let character = web_sys::window()
-            .and_then(|window| window.local_storage().ok().flatten())
-            .and_then(|storage| storage.get_item("ai-tutor-companion-character").ok().flatten())
-            .filter(|value| value == "robot" || value == "whale")
-            .unwrap_or_else(|| "robot".into());
+        let character = stored_character().to_owned();
         Self {
             pose: awaiting_pose(&ctx.props().camera),
             request_started_at: now(),
@@ -203,7 +228,7 @@ impl Component for RobotCompanion {
             Msg::ToggleCharacter => {
                 self.character = if self.character == "robot" { "whale".into() } else { "robot".into() };
                 if let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten()) {
-                    let _ = storage.set_item("ai-tutor-companion-character", &self.character);
+                    let _ = storage.set_item(CHARACTER_KEY, &self.character);
                 }
                 true
             }
@@ -221,7 +246,13 @@ impl Component for RobotCompanion {
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         let en = ctx.props().ui_language == "en";
-        let companion_name = if self.character == "whale" { "小澜" } else { "小宇" };
+        let whale = self.character == "whale";
+        let companion_name = match (whale, en) {
+            (true, true) => "Xiao Lan",
+            (true, false) => "小澜",
+            (false, true) => "Xiao Yu",
+            (false, false) => "小宇",
+        };
         let live = fresh(&self.pose, now() - self.request_started_at);
         let (pose, pan, tilt) = if self.demo {
             (
@@ -278,22 +309,14 @@ impl Component for RobotCompanion {
             }
         } else if live {
             if en {
-                format!("{} is with you", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
+                format!("{companion_name} is with you")
             } else {
                 format!("{companion_name}在陪着你")
             }
-        } else if camera_running {
-            if en {
-                format!("{} is ready", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
-            } else {
-                format!("{companion_name}准备好了")
-            }
+        } else if en {
+            format!("{companion_name} is ready")
         } else {
-            if en {
-                format!("{} is ready", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
-            } else {
-                format!("{companion_name}准备好了")
-            }
+            format!("{companion_name}准备好了")
         };
         let source = if self.demo {
             if en {
@@ -332,29 +355,47 @@ impl Component for RobotCompanion {
         } else {
             "idle"
         };
+        let other = match (whale, en) {
+            (true, true) => "Switch to Xiao Yu",
+            (true, false) => "换成小宇",
+            (false, true) => "Switch to Xiao Lan",
+            (false, false) => "换成小澜",
+        };
+        let companion = if whale {
+            html! {<ai-tutor-whale ref={self.node.clone()} pose={pose.to_string()} mood={mood} framing={ctx.props().framing} lang={if en {"en"} else {"zh"}} aria-label={if en {"Xiao Lan, whose head follows live camera feedback"} else {"小澜：头部朝向跟随摄像头实时反馈"}}/>}
+        } else {
+            html! {<ai-tutor-robot ref={self.node.clone()} pose={pose.to_string()} mood={mood} lang={if en {"en"} else {"zh"}} aria-label={if en {"3D companion showing camera orientation"} else {"显示摄像头转动姿态的3D伙伴"}}/>}
+        };
         html! {
-            <div class={classes!("robot-companion",self.demo.then_some("is-demo"),live.then_some("is-live"))} data-pose-source={if self.demo {"demo"} else if live {"controller_readback"} else {"unknown"}}>
-                <style>{include_str!("../../../frontend/robot-companion.css")}</style>
-                <div class="robot-topline"><span class="robot-presence"><i/>{status}</span>
-                    <button class="robot-character-switch" onclick={ctx.link().callback(|_|Msg::ToggleCharacter)} title={if en {"Switch companion"} else {"切换陪伴伙伴"}} aria-label={if en {"Switch companion"} else {"切换陪伴伙伴"}}>{icon("sparkle")}<span>{if en {"Switch"} else {"换伙伴"}}</span></button>
-                    <button class="robot-reset" onclick={ctx.link().callback(|_|Msg::ResetView)} title={if en {"Reset viewing angle"} else {"恢复观察视角"}} aria-label={if en {"Reset viewing angle"} else {"恢复观察视角"}}>{icon("refresh")}</button>
+            <div class={classes!("robot-companion",if whale {"is-whale"} else {"is-robot"},self.demo.then_some("is-demo"),live.then_some("is-live"))} data-mood={mood} data-pose-source={if self.demo {"demo"} else if live {"controller_readback"} else {"unknown"}}>
+                <div class="robot-topline">
+                    <span class="robot-presence" role="status"><i aria-hidden="true"/>{status}</span>
+                    <span class="robot-tools">
+                        <button class="robot-character-switch" type="button" onclick={ctx.link().callback(|_|Msg::ToggleCharacter)} title={other} aria-label={other}>{icon("swap")}<span>{if en {"Switch"} else {"换伙伴"}}</span></button>
+                        <button class="robot-reset" type="button" onclick={ctx.link().callback(|_|Msg::ResetView)} title={if en {"Reset view"} else {"恢复视角"}} aria-label={if en {"Reset view"} else {"恢复视角"}}>{icon("refresh")}</button>
+                    </span>
                 </div>
-                <div class="robot-canvas-wrap"><ai-tutor-robot ref={self.node.clone()} pose={pose.to_string()} mood={mood} character={self.character.clone()} lang={if en {"en"} else {"zh"}} aria-label={if en {"3D companion showing camera orientation"} else {"显示摄像头转动姿态的3D伙伴"}}/></div>
-                <div class="robot-view-hint">{if en {"Drag to look around · double-click to reset"} else {"拖动看看小宇 · 双击恢复视角"}}</div>
+                <div class="robot-canvas-wrap">{companion}</div>
+                <p class="robot-view-hint">{match (whale, en) {
+                    (true, true) => "Tap Xiao Lan to say hello",
+                    (true, false) => "轻点小澜，和她打个招呼",
+                    (false, true) => "Drag to look around · double-click to reset",
+                    (false, false) => "拖动看看小宇 · 双击恢复视角",
+                }}</p>
                 <details class="robot-motion-panel">
-                    <summary onclick={ctx.link().callback(|_|Msg::Greet)} title={if en {"Tap the robot to say hello, or try a pose"} else {"轻点机器人打个招呼，或体验动作"}}>{icon("hand")}<span>{if en {"Say hello".to_owned()} else {format!("和{companion_name}互动")}}</span>{icon("chevron")}</summary>
+                    <summary onclick={ctx.link().callback(|_|Msg::Greet)} title={if en {"Say hello, or try a pose"} else {"打个招呼，或体验动作"}}>{icon("hand")}<span>{if en {format!("Play with {companion_name}")} else {format!("和{companion_name}互动")}}</span>{icon("chevron")}</summary>
                     <div class="robot-motion-content">
                         <div class="robot-pose-strip">
-                            <div class="robot-angle"><span>{if en {"PAN"} else {"水平转动"}}</span><strong>{pan}</strong></div>
-                            <div class="robot-angle"><span>{if en {"TILT"} else {"抬头低头"}}</span><strong>{tilt}</strong></div>
-                            <button class={classes!("robot-demo-toggle",self.demo.then_some("selected"))} aria-pressed={self.demo.to_string()} onclick={ctx.link().callback(|_|Msg::ToggleDemo)}>{if self.demo {if en {"Back to live"} else {"回到真实同步"}} else if en {"Try a pose"} else {"体验动作"}}</button>
+                            <div class="robot-angle"><span>{if en {"Pan"} else {"水平转动"}}</span><strong>{pan}</strong></div>
+                            <div class="robot-angle"><span>{if en {"Tilt"} else {"抬头低头"}}</span><strong>{tilt}</strong></div>
+                            <button type="button" class={classes!("robot-demo-toggle",self.demo.then_some("selected"))} aria-pressed={self.demo.to_string()} onclick={ctx.link().callback(|_|Msg::ToggleDemo)}>{if self.demo {if en {"Back to live"} else {"回到真实同步"}} else if en {"Try a pose"} else {"体验动作"}}</button>
                         </div>
                         <p class="robot-source-note" role="status">{source}</p>
                         {if self.demo {html!{<div class="robot-demo-poses" aria-label={if en {"Demo poses only"} else {"仅演示姿态"}}>
-                            <button onclick={ctx.link().callback(|_|Msg::DemoPose(25.0,0.0))}>{if en {"Look left"} else {"向左看"}}</button>
-                            <button onclick={ctx.link().callback(|_|Msg::DemoPose(0.0,18.0))}>{if en {"Look up"} else {"抬抬头"}}</button>
-                            <button onclick={ctx.link().callback(|_|Msg::DemoPose(-25.0,0.0))}>{if en {"Look right"} else {"向右看"}}</button>
-                            <button onclick={ctx.link().callback(|_|Msg::DemoPose(0.0,0.0))}>{if en {"Hello!"} else {"看这里"}}</button>
+                            <button type="button" onclick={ctx.link().callback(|_|Msg::DemoPose(25.0,0.0))}>{if en {"Look left"} else {"向左看"}}</button>
+                            <button type="button" onclick={ctx.link().callback(|_|Msg::DemoPose(0.0,18.0))}>{if en {"Look up"} else {"抬抬头"}}</button>
+                            <button type="button" onclick={ctx.link().callback(|_|Msg::DemoPose(-25.0,0.0))}>{if en {"Look right"} else {"向右看"}}</button>
+                            <button type="button" onclick={ctx.link().callback(|_|Msg::DemoPose(0.0,0.0))}>{if en {"Hello!"} else {"看这里"}}</button>
                         </div>}} else {Html::default()}}
                     </div>
                 </details>

@@ -1,15 +1,15 @@
 # AI Tutor
 
-面向儿童日常陪伴与学习的本机 AI 伙伴。孩子可以与生动的 3D 机器人说话、编故事、问问题、一起创作或分享一天的经历；家长查看真实陪伴记录；教师使用独立的教学与设备工具。
+面向儿童日常陪伴与学习的本机 AI 伙伴。孩子可以与鲸鱼伙伴小澜或机器人小宇说话、编故事、问问题、一起创作或分享一天的经历；家长查看真实陪伴记录；教师使用独立的教学与设备工具。
 
-当前版本是 **Windows 本机应用**，不是公共云端服务。界面采用蓝金配色、3D 家庭场景和固定底部导航，支持中英文、键盘操作与减少动态效果。
+当前版本是 **Windows 本机应用**，不是公共云端服务。界面采用“鲸之湾”毛玻璃设计：浅海场景、半透明玻璃面板和悬浮底部导航，支持中英文、键盘操作、减少动态效果与减少透明度。
 
 ## 产品体验
 
 ### 孩子
 
-- 首页以机器人为中心，具有待机、聆听、思考、说话和互动动作；可一键切换小宇与鲸鱼伙伴小澜。
-- 开始对话后仍停留在机器人场景，按住说话、松开转写，确认后再发送。
+- 首页以陪伴伙伴为中心：默认是 Live2D 风格的鲸鱼伙伴小澜，也可一键切换机器人小宇；伙伴具有待机、聆听、思考、说话和互动动作。
+- 开始对话后仍停留在伙伴场景，按住说话、松开转写，确认后再发送。
 - 活动包括互动故事、好奇问答、创意与语言游戏、经历与感受表达。
 - 首页、活动和成长记录通过底部任务栏切换，不展示模型参数或诊断后台。
 
@@ -99,6 +99,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File frontend/build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
 ```
 
+2026-12-10 界面改版验证（Linux）：界面 **184/184**；伙伴组件 **34/34**（小宇 16、小澜 18）；WASM target 编译检查通过；使用本地模拟后端在无头 Chromium（软件渲染）中检查了各页面的桌面、平板与手机宽度。本轮没有完成 Windows 发布构建、真实 GPU、模型或设备验收。
+
 2026-11-30 续接验证（Linux）：后端无需模型的库回归 **694 通过、0 失败、6 忽略、1 项模型资源测试过滤**；界面 **184/184**；机器人组件 **18/18**；WASM target 编译检查通过。具体改动、命令与未验范围见[陪伴平台续接记录](docs/COMPANION_PROGRESS_20261130.md)。本轮没有完成 Windows 发布构建、真实模型/设备或浏览器视觉验收。
 
 此前 Windows 基线为后端核心 **738 通过、0 失败、24 忽略**、其余集成测试通过、Omni 协议 **11/11**。平台和提交不同，测试数量不直接代表覆盖率增减，也不替代本轮现场验收。
@@ -116,7 +118,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps
 ```text
 rust/ai-tutor/       本机服务、教学、记忆、设备与 API
 rust/tutor-ui/       Yew 界面与交互状态
-frontend/            3D 场景、静态资源、样式与 WebAssembly 构建
+frontend/            伙伴组件、静态资源、样式与 WebAssembly 构建
 scripts/             安装、构建、本地服务和验证工具
 models/              模型来源、版本、许可与校验清单
 docs/                架构、CLI、设备与历史验收资料
@@ -141,4 +143,4 @@ archive/             已退出生产链路的参考原型
 
 项目源码采用 [MIT 许可证](LICENSE)。第三方依赖、模型和数据集遵循各自条款；项目许可证不覆盖第三方模型或数据集的许可。
 
-小澜使用 Manny / ningfangtianwai-pixel 发布的“小鲸鲸 · 幼年”模型，采用 CC BY 4.0。来源、修改说明与署名见 [`models/companion/ATTRIBUTION.md`](models/companion/ATTRIBUTION.md)。
+小澜的立绘与绑定来自 Evan (@evanpunk2077) 的 Nano Banana 3 × WebGL2 Live2D Rig Viewer，采用 MIT 许可；角色文件由安装脚本按固定版本下载，不提交到仓库。来源、修改说明与许可全文见 [`models/companion/ATTRIBUTION.md`](models/companion/ATTRIBUTION.md)。

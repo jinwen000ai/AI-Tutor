@@ -255,7 +255,7 @@ impl Component for HelpPreference {
         let length = self.form.draft.chars().count();
         html! {
             <details class="help-preference">
-                <summary><span>{icon("sparkle")}{if en {"How you'd like Xiao Yu to explain"} else {"希望小宇记住的讲解偏好"}}</span>{icon("chevron")}</summary>
+                <summary><span>{icon("sparkle")}{if en {format!("How you'd like {} to explain",crate::robot_companion::companion_name(true))} else {format!("希望{}记住的讲解偏好",crate::robot_companion::companion_name(false))}}</span>{icon("chevron")}</summary>
                 <div class="help-preference-content">
                     <p>{if en {"Save an explanation preference to use in future activities too. Saving replaces your previous lasting explanation preference."} else {"保存后，以后的活动也使用这个讲解偏好，并替换此前的长期讲解偏好。"}}</p>
                     <label class="help-preference-label">{if en {"Your preference, in your own words"} else {"用你自己的话写下偏好"}}
@@ -263,7 +263,7 @@ impl Component for HelpPreference {
                             placeholder={if en {"For example: explain one step at a time, then wait for my answer."} else {"例如：一次只讲一个步骤，等我回答后再继续。"}}
                             oninput={ctx.link().callback(|event: InputEvent| Msg::Edit(event.target_unchecked_into::<HtmlTextAreaElement>().value()))}/>
                     </label>
-                    <div class="help-preference-meta"><small>{if en {"For this activity only? Just say it in the chat."} else {"只想本次这样讲？直接在对话里告诉小宇就好。"}}</small><span class={classes!((length > 800).then_some("preference-too-long"))}>{format!("{length}/800")}</span></div>
+                    <div class="help-preference-meta"><small>{if en {"For this activity only? Just say it in the chat.".to_owned()} else {format!("只想本次这样讲？直接在对话里告诉{}就好。",crate::robot_companion::companion_name(false))}}</small><span class={classes!((length > 800).then_some("preference-too-long"))}>{format!("{length}/800")}</span></div>
                     {if !ctx.props().enabled {html!{<p class="help-preference-note">{if en {"Open a learning activity and wait for the current operation to finish before saving."} else {"请先开启学习活动，待当前操作结束后再保存。"}}</p>}} else {Html::default()}}
                     {if let Some(detail) = &self.form.error {html!{<div class="help-preference-error" role="status"><p>{if en {"Saving is not confirmed. Retry the same submission, or refresh the memories below to check."} else {"保存结果尚未确认。可以重试同一次提交，或刷新下方记忆核对。"}}</p>{if !detail.is_empty(){html!{<details><summary>{if en {"View service details"} else {"查看服务详情"}}</summary><p>{detail}</p></details>}}else{Html::default()}}</div>}} else {Html::default()}}
                     {if self.form.saved {html!{<p class="help-preference-saved" role="status">{icon("check")}{if en {"Saved for future activities. You can correct or forget it in the memories below."} else {"已记住，以后活动也会使用。你可以在下方记忆中更正或忘记。"}}</p>}} else {Html::default()}}

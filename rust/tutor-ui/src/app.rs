@@ -194,6 +194,7 @@ pub struct App {
     pub memory_edit_input: NodeRef,
     pub voice_button: NodeRef,
     pub teacher_toggle: NodeRef,
+    pub parent_center: NodeRef,
     pub module_confirmation: NodeRef,
     pub historical_records: NodeRef,
     focus_request: Option<FocusTarget>,
@@ -249,6 +250,7 @@ enum FocusTarget {
     VoiceButton,
     MemoryEdit,
     TeacherToggle,
+    ParentCenter,
     HistoricalRecords,
 }
 
@@ -958,12 +960,12 @@ impl App {
                     (js_sys::Math::random() * u64::MAX as f64) as u64
                 );
                 self.vision_request_id = Some(request_id.clone());
+                let companion = crate::robot_companion::companion_name(self.ui_language == "en");
                 self.busy = if self.ui_language == "en" {
-                    "Xiao Yu is looking"
+                    format!("{companion} is looking")
                 } else {
-                    "小宇正在看"
-                }
-                .into();
+                    format!("{companion}正在看")
+                };
                 self.error.clear();
                 let language = self.ui_language.clone();
                 let request_payload_id = request_id.clone();
@@ -978,10 +980,10 @@ impl App {
                             return Err(if language == "en" { "The camera frame is no longer available" } else { "当前画面已不可用，请再试一次" }.to_owned());
                         }
                         let (system, question) = if language == "en" {
-                            ("You are Xiao Yu, a warm companion for a child. Describe only what is directly visible in this one explicitly submitted image in simple spoken English. Do not identify anyone, infer emotions, give a score, or control devices. Keep the answer under 70 words.",
+                            (format!("You are {companion}, a warm companion for a child. Describe only what is directly visible in this one explicitly submitted image in simple spoken English. Do not identify anyone, infer emotions, give a score, or control devices. Keep the answer under 70 words."),
                              "What can you see here? Tell me one interesting detail.")
                         } else {
-                            ("你是小宇，一位温暖的儿童伙伴。只用简单、适合朗读的中文描述这张由孩子明确提交的单张图片里直接可见的内容。不要识别身份、推断情绪、评分或控制设备。回答不超过70字。",
+                            (format!("你是{companion}，一位温暖的儿童伙伴。只用简单、适合朗读的中文描述这张由孩子明确提交的单张图片里直接可见的内容。不要识别身份、推断情绪、评分或控制设备。回答不超过70字。"),
                              "你看到了什么？告诉我一个有趣的细节。")
                         };
                         api("/api/omni/infer", "POST", Some(json!({
@@ -1361,6 +1363,7 @@ impl Component for App {
             memory_edit_input: NodeRef::default(),
             voice_button: NodeRef::default(),
             teacher_toggle: NodeRef::default(),
+            parent_center: NodeRef::default(),
             module_confirmation: NodeRef::default(),
             historical_records: NodeRef::default(),
             focus_request: None,
@@ -1934,7 +1937,9 @@ impl Component for App {
             Msg::ToggleTeacher => {
                 self.teacher = !self.teacher;
                 if self.teacher {
-                    self.scroll_to_top = true;
+                    // The parent centre is a modal sheet over the current page:
+                    // move focus into it instead of scrolling the page away.
+                    self.focus_request = Some(FocusTarget::ParentCenter);
                 } else {
                     self.focus_request = Some(FocusTarget::TeacherToggle);
                 }
@@ -2025,8 +2030,12 @@ impl Component for App {
                                 }
                             }
                         } else {
-                            self.error = t(&self.ui_language, "小宇这次没有说出答案，请再试一次。")
-                                .to_owned();
+                            let companion = crate::robot_companion::companion_name(self.ui_language == "en");
+                            self.error = if self.ui_language == "en" {
+                                format!("{companion} could not give an answer this time. Please try again.")
+                            } else {
+                                format!("{companion}这次没有说出答案，请再试一次。")
+                            };
                         }
                     }
                     Err(error) => self.error = error,
@@ -2683,10 +2692,18 @@ impl Component for App {
                     FocusTarget::VoiceButton => &self.voice_button,
                     FocusTarget::MemoryEdit => &self.memory_edit_input,
                     FocusTarget::TeacherToggle => &self.teacher_toggle,
+                    FocusTarget::ParentCenter => &self.parent_center,
                     FocusTarget::HistoricalRecords => &self.historical_records,
                 };
                 if let Some(node) = reference.cast::<web_sys::HtmlElement>() {
-                    if matches!(target, FocusTarget::VoiceButton) {
+                    if matches!(target, FocusTarget::Modules) {
+                        // Module confirmation lives inside the collapsed teacher
+                        // tools; reveal it, or the focus request silently fails.
+                        if let Ok(Some(details)) = node.closest("details") {
+                            let _ = details.set_attribute("open", "");
+                        }
+                    }
+                    if matches!(target, FocusTarget::VoiceButton | FocusTarget::ParentCenter) {
                         let options = web_sys::FocusOptions::new();
                         options.set_prevent_scroll(true);
                         let _ = node.focus_with_options(&options);
@@ -2780,6 +2797,7 @@ mod ui_control_tests {
         for target in [
             FocusTarget::Modules,
             FocusTarget::TeacherToggle,
+            FocusTarget::ParentCenter,
             FocusTarget::HistoricalRecords,
         ] {
             assert!(!focus_waits_for_enabled_control(Some(target), true));

@@ -14,19 +14,17 @@ New-Item -ItemType Directory -Force -Path $taskAssets | Out-Null
 & $taskBindgen --target web --no-typescript --out-dir $taskAssets --out-name tutor_ui (Join-Path $taskRoot 'target\ui\wasm32-unknown-unknown\release\tutor-ui.wasm')
 if ($LASTEXITCODE -ne 0) { throw 'WebAssembly binding generation failed.' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'index.html') -Destination (Join-Path $taskDist 'index.html') -Force
-foreach ($taskAsset in @('style.css','home.css','activity-gallery.css','parent-center.css','home-environment.css','layout.css','bootstrap.js','robot-companion.js','home-environment.js','scene-camera.js','companion-roaming.js','app-icon.svg','manifest.webmanifest')) {
+foreach ($taskAsset in @('style.css','parent-center.css','theme.css','stage.css','pages.css','bootstrap.js','robot-companion.js','whale-companion.js','whale-engine.js','whale-rig.js','companion-pose.js','scene-camera.js','companion-roaming.js','app-icon.svg','manifest.webmanifest')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $taskAsset) -Destination (Join-Path $taskAssets $taskAsset) -Force
 }
-$taskCompanion = Get-Content (Join-Path $taskRoot 'models\companion\whale-child.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$taskCompanionPath = Join-Path $taskRoot $taskCompanion.file
-if(-not(Test-Path -LiteralPath $taskCompanionPath -PathType Leaf)){throw 'Companion GLB is missing. Run the installer to download the pinned asset.'}
-if((Get-FileHash -Algorithm SHA256 -LiteralPath $taskCompanionPath).Hash.ToLower() -ne $taskCompanion.file_sha256){throw 'Companion GLB SHA-256 differs from the manifest.'}
-Copy-Item -LiteralPath $taskCompanionPath -Destination (Join-Path $taskAssets 'whale-child.glb') -Force
-foreach($taskTexture in $taskCompanion.textures){
-    $taskTexturePath=Join-Path $taskRoot $taskTexture.file
-    if(-not(Test-Path -LiteralPath $taskTexturePath -PathType Leaf)){throw 'Companion texture is missing. Run the installer first.'}
-    if((Get-FileHash -Algorithm SHA256 -LiteralPath $taskTexturePath).Hash.ToLower() -ne $taskTexture.sha256){throw 'Companion texture SHA-256 differs from the manifest.'}
-    Copy-Item -LiteralPath $taskTexturePath -Destination (Join-Path $taskAssets ([IO.Path]::GetFileName($taskTexture.file))) -Force
+$taskCompanion = Get-Content (Join-Path $taskRoot 'models\companion\whale-maid.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$taskCharacter = Join-Path $taskAssets 'whale-maid'
+New-Item -ItemType Directory -Force $taskCharacter | Out-Null
+foreach($taskPart in $taskCompanion.files){
+    $taskPartPath = Join-Path (Join-Path $taskRoot $taskCompanion.directory) $taskPart.name
+    if(-not(Test-Path -LiteralPath $taskPartPath -PathType Leaf)){throw 'Companion character files are missing. Run the installer to download the pinned assets.'}
+    if((Get-FileHash -Algorithm SHA256 -LiteralPath $taskPartPath).Hash.ToLower() -ne $taskPart.sha256){throw 'Companion character file SHA-256 differs from the manifest.'}
+    Copy-Item -LiteralPath $taskPartPath -Destination (Join-Path $taskCharacter $taskPart.name) -Force
 }
 $taskThreeAssets = Join-Path $taskAssets 'vendor\three'
 New-Item -ItemType Directory -Force -Path $taskThreeAssets | Out-Null

@@ -92,7 +92,6 @@ pub fn t<'a>(language: &str, source: &'a str) -> &'a str {
         "陪伴回复" => "Companion reply",
         "家长与教师" => "Grown-ups",
         "说说你的问题、想法或新发现…" => "Share a question, an idea, or something you discovered…",
-        "给小宇的问题或新发现" => "A question or discovery for Xiao Yu",
         "当前为独立模拟空间。模块、活动和记忆均标记为模拟，不作为真实硬件验证。" => {
             "Simulation space: modules, activities and memories are simulated, not hardware verification."
         }

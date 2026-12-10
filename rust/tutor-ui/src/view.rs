@@ -102,6 +102,10 @@ pub(crate) fn icon(name: &str) -> Html {
         "radio" => {
             "M9 8a6 6 0 0 0 0 8 M15 8a6 6 0 0 1 0 8 M5 4a12 12 0 0 0 0 16 M19 4a12 12 0 0 1 0 16 M11 11h2v2h-2z"
         }
+        "user" => "M16 7.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4.5 21a7.5 7.5 0 0 1 15 0",
+        "caption" => "M3 5h18v14H3z M7 10h4 M13 10h4 M7 14h10",
+        "swap" => "M4 8h14l-3.5-3.5 M20 16H6l3.5 3.5",
+        "tail" => "M12 9C9.6 6.3 6.3 5.2 3 5.6c1.2 4 4.2 6.9 7.6 7.5l.6 5.4 M12 9c2.4-2.7 5.7-3.8 9-3.4-1.2 4-4.2 6.9-7.6 7.5l-.6 5.4 M3.5 21c2.8-1.5 5.7-1.5 8.5 0s5.7 1.5 8.5 0",
         _ => {
             "M5 5h14v14H5z M9 9h6v6H9z M2 8h3 M2 16h3 M19 8h3 M19 16h3 M8 2v3 M16 2v3 M8 19v3 M16 19v3"
         }
@@ -239,25 +243,46 @@ impl App {
                 None
             }
         });
-        html! {<div class={classes!("app-shell","demo-shell",has_learner.then_some("has-learner"),self.has_session().then_some("has-session"),self.teacher.then_some("has-teacher"),session["continued_from"].is_object().then_some("has-continuation"))} onkeydown={escape}>
-            <a class="skip-link" href="#/voice" onclick={navigate_click(ctx,AppView::Voice)}>{if en{"Skip to voice companion"}else{"跳到语音对话"}}</a>
+        html! {<div class={classes!("app-shell","demo-shell",has_learner.then_some("has-learner"),self.has_session().then_some("has-session"),self.teacher.then_some("has-teacher"),session["continued_from"].is_object().then_some("has-continuation"))} data-view={self.view.hash().trim_start_matches("#/")} onkeydown={escape}>
+            <a class="skip-link" href="#/voice" inert={self.teacher.then_some("")} onclick={navigate_click(ctx,AppView::Voice)}>{if en{"Skip to voice companion"}else{"跳到语音对话"}}</a>
             <div class="ambient-scene" aria-hidden="true"><i class="ambient-orb orb-blue"/><i class="ambient-orb orb-gold"/><i class="ambient-orb orb-green"/></div>
-            <header class={classes!("topbar",(self.view==AppView::Home).then_some("home-topbar"))}>
+            <header class={classes!("topbar",(self.view==AppView::Home).then_some("home-topbar"))} inert={self.teacher.then_some("")}>
                 <a class="brand" href="#/home" aria-label={t(&self.ui_language,"AI Tutor 首页")} onclick={navigate_click(ctx,AppView::Home)}>
-                    <span class="brand-mark"><svg width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 6v4" stroke="#ADC5D6" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="2.1" fill="#D9AE5F"/><rect x="6.5" y="10.5" width="27" height="23" rx="9" fill="#FFFCF3"/><rect x="9.5" y="14.5" width="21" height="14" rx="6" fill="#8FB2C9"/><rect x="10.5" y="15.5" width="19" height="12" rx="5" fill="#17384F"/><path d="M15.5 19.5v3m9-3v3" stroke="#A9F1ED" stroke-width="2.6" stroke-linecap="round"/><path d="M18 30.5q2 1.5 4 0" stroke="#7398B2" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+                    <span class="brand-mark"><svg width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 16.2c-3.6-4.1-8.4-5.6-13.2-5.1 1.8 6 6.2 10.1 11.2 11l.6 5.4h2.8l.6-5.4c5-.9 9.4-5 11.2-11-4.8-.5-9.6 1-13.2 5.1z" fill="#FFF8EA"/><path d="M6 31.5c3.2-2.4 6.4-2.4 9.6 0s6.4 2.4 9.6 0 6.4-2.4 9.6 0" stroke="#7FD3F5" stroke-width="2.4" stroke-linecap="round"/><path d="M20 3.6l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1z" fill="#E7B54E"/></svg></span>
                     <span><strong>{"AI Tutor"}<span class="brand-dot"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 9.7 6.3 14.5 8 9.7 9.7 8 14.5 6.3 9.7 1.5 8 6.3 6.3Z" fill="currentColor"/></svg></span></strong><small>{if en{"LEARNING AND EVERYDAY COMPANIONSHIP"}else{"儿童学习与日常陪伴"}}</small></span>
                 </a>
-                <div class="top-actions"><span class={classes!("connection",self.online.then_some("connected"))}><i/>{if self.online{if en{"Connected locally"}else{"本机已连接"}}else{if en{"Connecting…"}else{"正在连接…"}}}</span><label class="ui-language-picker"><span class="visually-hidden">{"界面 / Interface"}</span><SelectControl label="Interface language / 界面语言" value={self.ui_language.clone()} disabled={!self.busy.is_empty()} onchange={select(ctx,Field::UiLanguage)}><option value="zh">{"中文"}</option><option value="en">{"English"}</option></SelectControl></label><button ref={self.teacher_toggle.clone()} class={classes!("teacher-toggle",self.teacher.then_some("active"))} aria-label={if en{"Parent center"}else{"家长中心"}} aria-expanded={self.teacher.to_string()} aria-controls="teacher-settings" onclick={ctx.link().callback(|_|Msg::ToggleTeacher)}>{icon("heart")}<span>{if en{"Parents"}else{"家长"}}</span>{icon("chevron")}</button></div>
+                <div class="top-actions"><span class={classes!("connection",self.online.then_some("connected"))}><i/>{if self.online{if en{"Connected locally"}else{"本机已连接"}}else{if en{"Connecting…"}else{"正在连接…"}}}</span><div class="ui-language-picker" role="group" aria-label="界面语言 / Interface language">{for [("zh","中文"),("en","English")].into_iter().map(|(code,label)|{
+                    // A segmented switch: one tap changes the language; the current one stays pressed.
+                    let current=(code=="en")==en;
+                    html!{<button type="button" lang={code} aria-pressed={current.to_string()} disabled={!self.busy.is_empty()} onclick={(!current).then(||ctx.link().callback(move|_|Msg::Field(Field::UiLanguage,code.to_owned())))}>{label}</button>}
+                })}</div><button ref={self.teacher_toggle.clone()} class={classes!("teacher-toggle",self.teacher.then_some("active"))} aria-label={if en{"Parent center"}else{"家长中心"}} aria-expanded={self.teacher.to_string()} aria-controls="teacher-settings" onclick={ctx.link().callback(|_|Msg::ToggleTeacher)}>{icon("heart")}<span>{if en{"Parents"}else{"家长"}}</span>{icon("chevron")}</button></div>
             </header>
-            <nav class="learning-nav" aria-label={if en{"Main navigation"}else{"主要导航"}}>
+            <nav class="learning-nav" aria-label={if en{"Main navigation"}else{"主要导航"}} inert={self.teacher.then_some("")}>
                 <a href="#/home" class={classes!(matches!(self.view,AppView::Home|AppView::Voice|AppView::Conversation).then_some("current"))} aria-current={matches!(self.view,AppView::Home|AppView::Voice|AppView::Conversation).then_some("page")} onclick={navigate_click(ctx,AppView::Home)}>{icon("home")}<span>{if en{"Home"}else{"首页"}}</span></a>
                 <a href="#/activities" class={classes!((self.view==AppView::Activities).then_some("current"))} aria-current={(self.view==AppView::Activities).then_some("page")} onclick={navigate_click(ctx,AppView::Activities)}>{icon("compass")}<span>{if en{"Activities"}else{"活动"}}</span></a>
                 <a href="#/records" class={classes!((self.view==AppView::Records).then_some("current"))} aria-current={(self.view==AppView::Records).then_some("page")} onclick={navigate_click(ctx,AppView::Records)}>{icon("book")}<span>{if en{"Growth"}else{"成长记录"}}</span></a>
             </nav>
-            <main class={match self.view{AppView::Home=>"app-main home-view",AppView::Voice=>"app-main voice-view",AppView::Activities=>"app-main activities-view",AppView::Conversation=>"app-main conversation-view",AppView::Records=>"app-main records-view"}}>
+            <main class={match self.view{AppView::Home=>"app-main home-view",AppView::Voice=>"app-main voice-view",AppView::Activities=>"app-main activities-view",AppView::Conversation=>"app-main conversation-view",AppView::Records=>"app-main records-view"}} inert={self.teacher.then_some("")}>
             {if !self.error.is_empty(){html!{<OperationNotice ui_language={self.ui_language.clone()} detail={self.error.clone()} on_dismiss={ctx.link().callback(|_|Msg::ClearError)}/>}}else{Html::default()}}
-            {if !has_learner&&!self.teacher{html!{<div class="onboard"><span><strong>{t(&self.ui_language,"从一个匿名档案开始。")}</strong>{t(&self.ui_language,"教师选择档案后，Tutor 才会记录和召回这位学习者的进展。")}</span><button class="primary" onclick={ctx.link().callback(|_|Msg::ToggleTeacher)}>{t(&self.ui_language,"设置学习者")}{icon("arrow")}</button></div>}}else{Html::default()}}
-            {if self.teacher{html!{<div id="teacher-settings" class="settings-anchor parent-center-anchor">
+            {if !has_learner&&!self.teacher&&self.view!=AppView::Home{html!{<div class="onboard"><span><strong>{t(&self.ui_language,"从一个匿名档案开始。")}</strong>{t(&self.ui_language,"教师选择档案后，Tutor 才会记录和召回这位学习者的进展。")}</span><button class="primary" onclick={ctx.link().callback(|_|Msg::ToggleTeacher)}>{t(&self.ui_language,"设置学习者")}{icon("arrow")}</button></div>}}else{Html::default()}}
+            {match self.view {
+                AppView::Home => html!{<>
+                    <RobotHome ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={self.data["audio"].clone()} ui_language={self.ui_language.clone()} generating={matches!(session["status"].as_str(),Some("generating"|"running"))} has_session={self.has_session()} has_learner={has_learner} learner_name={name} simulator={simulator} on_chat={ctx.link().callback(|_|Msg::FocusVoice)} on_activities={navigate_click(ctx,AppView::Activities)} on_profile={ctx.link().callback(|_|Msg::ToggleTeacher)}/>
+                    {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
+                </>},
+                AppView::Voice => self.render_voice_companion(ctx,camera_open),
+                AppView::Activities => html!{<ActivityGallery ui_language={self.ui_language.clone()} disabled={self.input_disabled()||!self.busy.is_empty()||!self.input.trim().is_empty()} has_draft={!self.input.trim().is_empty()} selected={crate::companion_activity::selected_activity(&self.input,en)} on_select={ctx.link().callback(Msg::ChooseActivity)}/>},
+                AppView::Conversation => self.render_conversation_workspace(ctx,camera_open),
+                AppView::Records => html!{<ParentRecordsPage parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}/>},
+            }}
+            <footer><span>{"AI Tutor"}<span class="footer-sparkle">{"✦"}</span>{if en{"Learning and everyday companion for children"}else{"儿童学习与日常陪伴"}}</span><span>{if en{"Local camera & voice · You control your learning records"}else{"本机画面与语音 · 学习记录由你管理"}}</span></footer></main>
+            {if self.teacher{html!{<div class="parent-center-overlay" onclick={ctx.link().batch_callback(|event: MouseEvent| {
+                // Only a press on the dimmed backdrop itself closes the sheet.
+                let backdrop = event.target_dyn_into::<web_sys::Element>()
+                    .is_some_and(|element| element.class_name().split_whitespace().any(|name| name == "parent-center-overlay"));
+                backdrop.then_some(Msg::ToggleTeacher)
+            })}>
+            <div id="teacher-settings" ref={self.parent_center.clone()} class="settings-anchor parent-center-anchor" role="dialog" aria-modal="true" aria-labelledby="parent-center-title" tabindex="-1">
                 <ParentCenter parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}
                     help_style={self.help_style.clone()} reading_level={self.reading_level.clone()} speech_speed={self.speech_speed.clone()}
                     settings_disabled={!self.has_session()||!self.busy.is_empty()} clear_disabled={!self.has_session()}
@@ -273,18 +298,7 @@ impl App {
                     <summary>{icon("study")}<span><strong>{if en{"Teacher tools"}else{"教师工具"}}</strong><small>{if en{"A separate workspace for teaching preparation and profile management"}else{"用于教学准备与档案管理的独立工作区"}}</small></span>{icon("chevron")}</summary>
                     <div class="parent-teacher-tools-content">{self.render_teacher(ctx)}<details class="teacher-full-records"><summary>{icon("history")}{if en{"Teaching records and diagnostics"}else{"教学记录与诊断"}}{icon("chevron")}</summary><div>{self.render_records_page(ctx,state)}</div></details></div>
                 </details>
-            </div>}}else{Html::default()}}
-            {match self.view {
-                AppView::Home => html!{<>
-                    <RobotHome ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={self.data["audio"].clone()} ui_language={self.ui_language.clone()} generating={matches!(session["status"].as_str(),Some("generating"|"running"))} has_session={self.has_session()} learner_name={name} simulator={simulator} on_chat={ctx.link().callback(|_|Msg::FocusVoice)} on_profile={ctx.link().callback(|_|Msg::ToggleTeacher)}/>
-                    {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
-                </>},
-                AppView::Voice => self.render_voice_companion(ctx,camera_open),
-                AppView::Activities => html!{<ActivityGallery ui_language={self.ui_language.clone()} disabled={self.input_disabled()||!self.busy.is_empty()||!self.input.trim().is_empty()} has_draft={!self.input.trim().is_empty()} selected={crate::companion_activity::selected_activity(&self.input,en)} on_select={ctx.link().callback(Msg::ChooseActivity)}/>},
-                AppView::Conversation => self.render_conversation_workspace(ctx,camera_open),
-                AppView::Records => html!{<ParentRecordsPage parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}/>},
-            }}
-            <footer><span>{"AI Tutor"}<span class="footer-sparkle">{"✦"}</span>{if en{"Learning and everyday companion for children"}else{"儿童学习与日常陪伴"}}</span><span>{if en{"Local camera & voice · You control your learning records"}else{"本机画面与语音 · 学习记录由你管理"}}</span></footer></main>
+            </div></div>}}else{Html::default()}}
             {if !self.busy.is_empty(){html!{<div class="busy-toast" role="status"><span class="spin">{icon("refresh")}</span>{t(&self.ui_language,&self.busy).to_owned()}</div>}}else{Html::default()}}
             {self.render_delete(ctx)}
         </div>}
@@ -298,8 +312,17 @@ impl App {
         subtitle_en: &'static str,
     ) -> Html {
         let en = self.ui_language == "en";
-        let name = fallback(&self.learner()["name"], t(&self.ui_language, "尚未选择"));
-        html! {<div class="page-heading"><div><h1>{if en{title_en}else{title_zh}}</h1><p>{if en{subtitle_en}else{subtitle_zh}}</p></div><div class="page-learner"><span>{name.chars().next().unwrap_or('?')}</span><strong>{name}</strong></div></div>}
+        let learner = self.learner();
+        let name = fallback(&learner["name"], t(&self.ui_language, "尚未选择"));
+        // Only a real profile name yields an initial; "not selected" copy must
+        // never be shown as if it were somebody's avatar letter.
+        let avatar = text(&learner["name"])
+            .trim()
+            .chars()
+            .next()
+            .map(|initial| html! {{initial}})
+            .unwrap_or_else(|| icon("user"));
+        html! {<div class="page-heading"><div><h1>{if en{title_en}else{title_zh}}</h1><p>{if en{subtitle_en}else{subtitle_zh}}</p></div><div class="page-learner"><span aria-hidden="true">{avatar}</span><strong>{name}</strong></div></div>}
     }
 
     fn render_conversation_workspace(&self, ctx: &Context<Self>, camera_open: bool) -> Html {
@@ -368,50 +391,34 @@ impl App {
                 None
             }
         });
-        let status = if self.vision_speaking {
-            if en {
-                "Xiao Yu is speaking…"
-            } else {
-                "小宇正在说…"
-            }
-        } else if self.recording {
-            if en {
-                "Release to finish"
-            } else {
-                "松开结束"
-            }
-        } else if self.transcribing {
-            if en {
-                "Transcribing locally…"
-            } else {
-                "正在本机转写…"
-            }
-        } else if generating {
-            if en {
-                "Xiao Yu is thinking…"
-            } else {
-                "小宇正在思考…"
-            }
-        } else if matches!(
-            self.data["audio"]["state"].as_str(),
-            Some("synthesizing" | "preparing")
-        ) {
-            if en {
-                "Preparing speech…"
-            } else {
-                "正在准备朗读…"
-            }
-        } else if matches!(
+        let speaking_audio = matches!(
             self.data["audio"]["state"].as_str(),
             Some("speaking" | "playing")
-        ) {
-            if en {
-                "Xiao Yu is speaking…"
-            } else {
-                "小宇正在说…"
-            }
+        );
+        let preparing_audio = matches!(
+            self.data["audio"]["state"].as_str(),
+            Some("synthesizing" | "preparing")
+        );
+        let companion = crate::robot_companion::companion_name(en);
+        let speaking_status = if en {
+            format!("{companion} is speaking…")
         } else {
-            ""
+            format!("{companion}正在说…")
+        };
+        let (status, status_state) = if self.vision_speaking {
+            (speaking_status, "speaking")
+        } else if self.recording {
+            ((if en { "Release to finish" } else { "松开结束" }).to_owned(), "recording")
+        } else if self.transcribing {
+            ((if en { "Transcribing locally…" } else { "正在本机转写…" }).to_owned(), "working")
+        } else if generating {
+            (if en { format!("{companion} is thinking…") } else { format!("{companion}正在思考…") }, "working")
+        } else if preparing_audio {
+            ((if en { "Preparing speech…" } else { "正在准备朗读…" }).to_owned(), "working")
+        } else if speaking_audio {
+            (speaking_status, "speaking")
+        } else {
+            (String::new(), "idle")
         };
         let draft_label = if crate::companion_activity::selected_activity(&self.input, en).is_some()
         {
@@ -434,7 +441,7 @@ impl App {
         let latest_reply = turns.iter().rev().find(|turn|turn["role"]=="assistant").map(|turn| {
             let tid=text(&turn["turn_id"]);
             let binding=StreamKey::from_head(&self.session_id(),&session["tutor_stream"]).filter(|binding|is_stream_turn(turn)&&binding.turn==tid);
-            html!{<details class="voice-caption" open={self.recording||generating||matches!(self.data["audio"]["state"].as_str(),Some("speaking"|"playing"|"synthesizing"|"preparing"))}><summary>{icon("book")}{if en{"Reply text · optional"}else{"文字回复 · 可选"}}</summary><div class="voice-caption-content" ref={self.conversation.clone()}>
+            html!{<details class="voice-caption" open={self.recording||generating||speaking_audio||preparing_audio}><summary class="disclosure">{icon("caption")}<span>{if en{"Reply text"}else{"文字回复"}}</span></summary><div class="voice-caption-content" ref={self.conversation.clone()}>
                 {match binding {
                     Some(binding) => {
                         let sid=binding.session.clone();
@@ -446,22 +453,35 @@ impl App {
                     None => html!{<p>{text(&turn["content"])}</p>},
                 }}
             </div></details>}});
+        // While a transcript or recording waits for review, the live caption
+        // gives way to the review card.
+        let live_caption = if transcript.is_some() || submission.is_some() {
+            Html::default()
+        } else {
+            html! {<details class={classes!("voice-live-caption",self.caption_ticket().is_none().then_some("is-idle"))} open={self.recording}><summary class="disclosure">{icon("mic")}<span>{if en{"Live transcription"}else{"实时转写"}}</span></summary><LiveTranscript recording={self.caption_ticket()} ui_language={self.ui_language.clone()} automatic={self.voice_loop.active()} on_status={ctx.link().callback(|(ticket,result)|Msg::VoiceAudioStatus(ticket,result))}/></details>}
+        };
         let controls = if transcript.is_some() {
             html! {<section class="voice-confirm"><strong>{if en{"Review before sending"}else{"确认后发送"}}</strong><p>{transcript.unwrap_or_default()}</p><div><button class="primary" disabled={self.input_disabled()||!self.busy.is_empty()} onclick={ctx.link().callback(|_|Msg::ConfirmTranscript)}>{icon("send")}{if en{"Confirm and send"}else{"确认并发送"}}</button><button class="text-button" onclick={ctx.link().callback(|_|Msg::DismissRecordingText(ReviewKind::Transcript))}>{if en{"Record again"}else{"重新说"}}</button></div></section>}
         } else if submission.is_some() {
             html! {<RecordingReview transcript={Option::<String>::None} submission={submission} ui_language={self.ui_language.clone()} enabled={!self.input_disabled()&&self.busy.is_empty()} on_adopt={ctx.link().callback(|(kind,append)|Msg::AdoptRecordingText(kind,append))} on_dismiss={ctx.link().callback(Msg::DismissRecordingText)}/>}
         } else {
-            html! {<><div class="voice-controls">{self.render_ptt_button(ctx)}{if self.vision_audio_ready{html!{<button class="secondary look-button play-vision-button" disabled={!self.busy.is_empty()} onclick={click(ctx,Action::PlayVision)}>{icon("volume")}{if en{"Hear the answer"}else{"听回答"}}</button>}}else if can_look{html!{<button class="secondary look-button" disabled={self.input_disabled()||!self.busy.is_empty()||self.recording||self.transcribing} title={if en{"Send only the current camera picture to Xiao Yu, once"}else{"只把当前这一张画面发给小宇看一次"}} aria-label={if en{"Show this picture to Xiao Yu. Sends one current camera picture."}else{"看看这个。只发送当前一张摄像头画面。"}} onclick={click(ctx,Action::LookAtCamera)}>{icon("camera")}{if en{"Look at this"}else{"看看这个"}}</button>}}else{Html::default()}}<button class="stop-button" disabled={!self.stop_available()} title={t(&self.ui_language,"停止生成和播报")} onclick={click(ctx,Action::Stop)}>{icon("stop")}{t(&self.ui_language,"停止")}</button></div>
-                <details class="voice-draft"><summary>{icon("study")}{draft_label}{icon("chevron")}</summary><div class="voice-draft-body"><textarea ref={self.composer_input.clone()} aria-label={t(&self.ui_language,"给小宇的问题或新发现")} placeholder={if en{"Type a question or idea…"}else{"输入问题或想法…"}} value={self.input.clone()} disabled={self.input_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/><div><button class="primary" disabled={self.input_disabled()||self.sending_request()||!self.busy.is_empty()||self.input.trim().is_empty()} onclick={click(ctx,Action::Send)}>{icon("send")}{t(&self.ui_language,"发送")}</button>{if !self.input.is_empty(){html!{<button class="text-button" onclick={ctx.link().callback(|_|Msg::ClearInputDraft)}>{if en{"Clear"}else{"清空"}}</button>}}else{Html::default()}}</div></div></details>
-                <details class="voice-live-caption" open={self.recording}><summary>{if en{"Live transcription"}else{"实时转写"}}</summary><LiveTranscript recording={self.caption_ticket()} ui_language={self.ui_language.clone()} automatic={self.voice_loop.active()} on_status={ctx.link().callback(|(ticket,result)|Msg::VoiceAudioStatus(ticket,result))}/></details>
+            html! {<><div class="voice-controls">{self.render_ptt_button(ctx)}{if self.vision_audio_ready{html!{<button class="secondary look-button play-vision-button" disabled={!self.busy.is_empty()} onclick={click(ctx,Action::PlayVision)}>{icon("volume")}{if en{"Hear the answer"}else{"听回答"}}</button>}}else if can_look{html!{<button class="secondary look-button" disabled={self.input_disabled()||!self.busy.is_empty()||self.recording||self.transcribing} title={if en{format!("Send only the current camera picture to {companion}, once")}else{format!("只把当前这一张画面发给{companion}看一次")}} aria-label={if en{format!("Show this picture to {companion}. Sends one current camera picture.")}else{"看看这个。只发送当前一张摄像头画面。".to_owned()}} onclick={click(ctx,Action::LookAtCamera)}>{icon("camera")}{if en{"Look at this"}else{"看看这个"}}</button>}}else{Html::default()}}<button class="stop-button" disabled={!self.stop_available()} title={t(&self.ui_language,"停止生成和播报")} onclick={click(ctx,Action::Stop)}>{icon("stop")}{t(&self.ui_language,"停止")}</button></div>
+                <details class="voice-draft"><summary>{icon("study")}{draft_label}{icon("chevron")}</summary><div class="voice-draft-body"><textarea ref={self.composer_input.clone()} aria-label={if en{format!("A question or discovery for {companion}")}else{format!("给{companion}的问题或新发现")}} placeholder={if en{"Type a question or idea…"}else{"输入问题或想法…"}} value={self.input.clone()} disabled={self.input_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/><div><button class="primary" disabled={self.input_disabled()||self.sending_request()||!self.busy.is_empty()||self.input.trim().is_empty()} onclick={click(ctx,Action::Send)}>{icon("send")}{t(&self.ui_language,"发送")}</button>{if !self.input.is_empty(){html!{<button class="text-button" onclick={ctx.link().callback(|_|Msg::ClearInputDraft)}>{if en{"Clear"}else{"清空"}}</button>}}else{Html::default()}}</div></div></details>
             </>}
         };
         html! {<section class="voice-companion" aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
             <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a></div>
-            <div class="home-robot-scene voice-robot-scene has-room"><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}/></div>
-            <p class="voice-status" role="status">{status}</p>
+            <div class="home-robot-scene voice-robot-scene has-room">{crate::home::ocean_scene()}<RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating} framing="bust"/>
+                // Speech bubbles stay over the scene: the reply is readable while
+                // the companion speaks, and the child's words appear as they talk,
+                // without pushing the talk button out of view.
+                <div class="voice-bubbles">
+                    {latest_reply.map(|reply|html!{<div class="voice-subtitles">{reply}</div>}).unwrap_or_default()}
+                    {live_caption}
+                </div>
+            </div>
+            <p class="voice-status" role="status" data-state={status_state}>{status}</p>
             {controls}
-            {latest_reply.unwrap_or_default()}
             {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
         </section>}
     }
@@ -527,7 +547,7 @@ impl App {
                 None
             }
         });
-        html! {<div class="dialogue-column" id="learning-conversation"><article class="panel dialogue-panel"><div class="panel-title"><div><span class="dialogue-title-icon">{icon("sparkle")}</span><h2>{if self.ui_language=="en"{"Let's think together"}else{"和小宇聊一聊"}}</h2></div><span class="model-label">{self.teaching_label()}</span></div>
+        html! {<div class="dialogue-column" id="learning-conversation"><article class="panel dialogue-panel"><div class="panel-title"><div><span class="dialogue-title-icon">{icon("sparkle")}</span><h2>{if self.ui_language=="en"{"Let's think together".to_owned()}else{format!("和{}聊一聊",crate::robot_companion::companion_name(false))}}</h2></div><span class="model-label">{self.teaching_label()}</span></div>
             {if finished{html!{<div class="session-complete" role="status"><div><strong>{t(&self.ui_language,"本次活动已结束")}</strong><p>{if self.ui_language=="en"{"Your records are saved. Continue this exploration or begin a new one; today's setup will need confirmation."}else{"学习记录已保存。可以续做这次探索，也可以换一个新目标；今天的搭建仍需重新确认。"}}</p></div><div class="session-complete-actions">{crate::activity_history_state::HistoricalActivity::from_finished_session(session).map(|source|html!{<button class="primary" disabled={!self.busy.is_empty()||self.activity_transition_pending()||self.comparison_saving()} onclick={click(ctx,Action::ContinueActivity(source))}>{if self.ui_language=="en"{"Continue this exploration"}else{"继续这次探索"}}{icon("arrow")}</button>}).unwrap_or_default()}<button class="secondary" disabled={!self.busy.is_empty()||self.activity_transition_pending()||self.comparison_saving()} onclick={click(ctx,Action::NewActivity)}>{if self.ui_language=="en"{"Start a new exploration"}else{"开始新的探索"}}</button></div></div>}}else{Html::default()}}
             <div class={classes!("history-switch",(turns.is_empty()&&!self.chat_viewport.history_open()).then_some("empty-history"))}>
                 {if self.chat_viewport.history_open() {html!{<button class="text-button" onclick={ctx.link().callback(|_|Msg::CloseHistory)}>{if self.ui_language=="en" {"Return to current messages"} else {"返回当前消息"}}</button>}}
@@ -571,7 +591,7 @@ impl App {
                     }
                 };
                 html!{<div class={classes!("message",if assistant{"tutor-message"}else{"learner-message"},(turn["status"]=="cancelled").then_some("cancelled"))} key={tid.clone()}>
-                    <div class="message-meta"><span>{if assistant{if self.ui_language=="en"{"Xiao Yu · AI Tutor".to_owned()}else{"小宇 · AI Tutor".to_owned()}}else{name.clone()}}</span><small>{message_status}</small></div>
+                    <div class="message-meta"><span>{if assistant{format!("{} · AI Tutor",crate::robot_companion::companion_name(self.ui_language=="en"))}else{name.clone()}}</span><small>{message_status}</small></div>
                     {if let Some(binding) = binding {
                         let sid = binding.session.clone();
                         let sync_sid = sid.clone();
@@ -599,7 +619,7 @@ impl App {
                 ui_language={self.ui_language.clone()} enabled={!self.input_disabled()&&self.busy.is_empty()}
                 on_adopt={ctx.link().callback(|(kind,append)|Msg::AdoptRecordingText(kind,append))} on_dismiss={ctx.link().callback(Msg::DismissRecordingText)}/>
             {if !self.input.is_empty(){html!{<button class="text-button clear-input-draft" onclick={ctx.link().callback(|_|Msg::ClearInputDraft)}>{if self.ui_language=="en"{"Clear input draft"}else{"清空输入草稿"}}</button>}}else{Html::default()}}
-            <textarea ref={self.composer_input.clone()} aria-label={t(&self.ui_language,"给小宇的问题或新发现")} aria-describedby="composer-help" placeholder={if finished{t(&self.ui_language,"本次活动已结束，请开始下一次活动")}else if self.has_session(){t(&self.ui_language,"说说你的问题、想法或新发现…")}else{t(&self.ui_language,"先选择一个学习者档案…")}} value={self.input.clone()} disabled={self.input_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/>
+            <textarea ref={self.composer_input.clone()} aria-label={if self.ui_language=="en"{format!("A question or discovery for {}",crate::robot_companion::companion_name(true))}else{format!("给{}的问题或新发现",crate::robot_companion::companion_name(false))}} aria-describedby="composer-help" placeholder={if finished{t(&self.ui_language,"本次活动已结束，请开始下一次活动")}else if self.has_session(){t(&self.ui_language,"说说你的问题、想法或新发现…")}else{t(&self.ui_language,"先选择一个学习者档案…")}} value={self.input.clone()} disabled={self.input_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/>
             <div class="composer-actions">{self.render_ptt_button(ctx)}<button class="stop-button" disabled={!self.stop_available()} title={t(&self.ui_language,"停止生成和播报")} onclick={click(ctx,Action::Stop)}>{icon("stop")}{t(&self.ui_language,"停止")}</button><button class="send-button" disabled={self.input_disabled()||self.sending_request()||!self.busy.is_empty()||self.input.trim().is_empty()||self.recording_draft.review(ReviewKind::Submission).is_some()} onclick={click(ctx,Action::Send)}><span>{t(&self.ui_language,"发送")}</span>{icon("send")}</button></div><div class="composer-meta"><span>{if self.ui_language=="en"{"Enter to send · Shift+Enter for a new line"}else{"Enter 发送 · Shift+Enter 换行"}}</span><span class="input-count">{format!("{} / 4000",self.input.chars().count())}</span></div><p class="composer-note" id="composer-help">{self.teaching_input_notice()}</p></div>
         </article>
         <details class="panel voice-panel" open={self.voice_loop.active()} aria-label={if self.ui_language=="en"{"Voice and transcription"}else{"语音与转写"}}>
@@ -637,7 +657,7 @@ impl App {
             {if empty_activity {html!{<div class="activity-empty">
                 <span class="activity-empty-icon">{icon("sparkle")}</span>
                 <h2>{if self.ui_language=="en"{"No activity yet"}else{"还没有活动记录"}}</h2>
-                <p>{if self.ui_language=="en"{"Choose an activity, or tell Xiao Yu what is on your mind."}else{"选择一项活动，或直接和小宇说说你的想法。"}}</p>
+                <p>{if self.ui_language=="en"{format!("Choose an activity, or tell {} what is on your mind.",crate::robot_companion::companion_name(true))}else{format!("选择一项活动，或直接和{}说说你的想法。",crate::robot_companion::companion_name(false))}}</p>
                 <div class="activity-empty-actions"><a class="secondary" href="#/activities" onclick={navigate_click(ctx,AppView::Activities)}>{icon("sparkle")}{if self.ui_language=="en"{"Activities"}else{"选择活动"}}</a><a class="primary" href="#/voice" onclick={ctx.link().batch_callback(|event:MouseEvent|{event.prevent_default();vec![Msg::FocusVoice]})}>{icon("mic")}{if self.ui_language=="en"{"Start talking"}else{"开始对话"}}</a></div>
             </div>}} else {html!{<>
                 <ActivitySummary state={state.clone()} ui_language={self.ui_language.clone()} finished={finished} pending_step_needs_confirmation={pending_needs_confirmation(&self.data["session"])}/>

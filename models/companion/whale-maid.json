@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "id": "whale-maid",
+  "name": "小澜 · 鲸鱼女仆 (Live2D-style rig)",
+  "source": "https://github.com/fanhhh1103/nano-banana-3-live2d-rig",
+  "commit": "19dd886531e0742f825229fb872583c491be86d1",
+  "download_base": "https://raw.githubusercontent.com/fanhhh1103/nano-banana-3-live2d-rig/19dd886531e0742f825229fb872583c491be86d1/",
+  "directory": "models/companion/whale-maid",
+  "license": "MIT",
+  "attribution": "Evan (@evanpunk2077), Nano Banana 3 × WebGL2 Live2D Rig Viewer",
+  "files": [
+    {
+      "name": "ahoge.png",
+      "source": "assets/parts/ahoge.png",
+      "sha256": "2e92b8469b64cf16e1279f7c8d13caaa0657eebdeb75badc740a4de658f4d31e"
+    },
+    {
+      "name": "back_hair.png",
+      "source": "assets/parts/back_hair.png",
+      "sha256": "8d88599951dc66cfc9eaf27c7ea866b3c8141836792b6a83857c5676b2d1f322"
+    },
+    {
+      "name": "body.png",
+      "source": "assets/parts/body.png",
+      "sha256": "daa10506870b1be5abf219b2e306e7697ea4c9b2bf775e8d2b5bc43e6e0f90bd"
+    },
+    {
+      "name": "brow_left.png",
+      "source": "assets/parts/brow_left.png",
+      "sha256": "2406511dc67eb57ca1abd2dd57c7f807784ae6afea17359131e9eba2e56c42db"
+    },
+    {
+      "name": "brow_right.png",
+      "source": "assets/parts/brow_right.png",
+      "sha256": "ee77d6a9014640c53fb3bd8290326ff354e01e9b4ca838d685db12fda42ed2ed"
+    },
+    {
+      "name": "ear_left.png",
+      "source": "assets/parts/ear_left.png",
+      "sha256": "547619baebad35bb5859596d48429f845a76206d4054bfabed3e0150c6e6e8cc"
+    },
+    {
+      "name": "ear_right.png",
+      "source": "assets/parts/ear_right.png",
+      "sha256": "655630dc28f7da3b6300e3e3b9850aa0a010f8fbe7ddf9679981504c593356ef"
+    },
+    {
+      "name": "eye_left_closed.png",
+      "source": "assets/parts/eye_left_closed.png",
+      "sha256": "1741332d80dfc9379dd7c1227782bd06b7cf1bdae11175cc84b27de27c044bd5"
+    },
+    {
+      "name": "eye_left_iris.png",
+      "source": "assets/parts/eye_left_iris.png",
+      "sha256": "7305580be11cb83034be3e24d0669b1172c219fb2536dd0be9b754e4fdfd7536"
+    },
+    {
+      "name": "eye_left_lash.png",
+      "source": "assets/parts/eye_left_lash.png",
+      "sha256": "88020fd5ac5e7e860f8de4c788785ff85cf2e7af380e689ba33154e64380d5c0"
+    },
+    {
+      "name": "eye_left_lid.png",
+      "source": "assets/parts/eye_left_lid.png",
+      "sha256": "a750f55ebfb409ec13ef379b1083af3a72352357d23d85de53c37b0083b4b693"
+    },
+    {
+      "name": "eye_left_sclera.png",
+      "source": "assets/parts/eye_left_sclera.png",
+      "sha256": "fc1933979705bf59e108ca30580ec468f01f4f51aa2d4301948c89a81bc98fc4"
+    },
+    {
+      "name": "eye_right_closed.png",
+      "source": "assets/parts/eye_right_closed.png",
+      "sha256": "df8b0e4eb89630d8d6ff3aad6ed518152bbdf2cccaf552d24f59eb627d1e24c6"
+    },
+    {
+      "name": "eye_right_iris.png",
+      "source": "assets/parts/eye_right_iris.png",
+      "sha256": "d3729d3936fdb8850f9d32cfc204f1f1b99dcce1c3602d896e1e9d1e5fc51c9a"
+    },
+    {
+      "name": "eye_right_lash.png",
+      "source": "assets/parts/eye_right_lash.png",
+      "sha256": "a20b3000c5c8c4c5737d51a7b49f2833e9e096831e9b9cd2cf53748d246077a7"
+    },
+    {
+      "name": "eye_right_lid.png",
+      "source": "assets/parts/eye_right_lid.png",
+      "sha256": "99ccc7b157630c10e3d5b51a0e5b03642ebf1c55109578600c199bb4eb2a57cf"
+    },
+    {
+      "name": "eye_right_sclera.png",
+      "source": "assets/parts/eye_right_sclera.png",
+      "sha256": "85ead33ce292b4679cbd015b24982861d018b9e924d649598d52b18dad4baffe"
+    },
+    {
+      "name": "face_base.png",
+      "source": "assets/parts/face_base.png",
+      "sha256": "a14e30bfb4b5033e0ee9bab33075e9d1bf1a6d6144b0212656b615820eb89398"
+    },
+    {
+      "name": "front_hair.png",
+      "source": "assets/parts/front_hair.png",
+      "sha256": "d0dd87b6b819652bfacbd5f2025dab4880810aa5b8e6a27569d7db85b4c28d0b"
+    },
+    {
+      "name": "maid_headdress.png",
+      "source": "assets/parts/maid_headdress.png",
+      "sha256": "86938f877455c6cfdb8db755d884c23a28e08558dfa99feb954279cd44d51e96"
+    },
+    {
+      "name": "mouth_closed.png",
+      "source": "assets/parts/mouth_closed.png",
+      "sha256": "6ebeda172774eb2c431662f25b8a60ab98819d42faa39a372ce5f6d5ca2f03f9"
+    },
+    {
+      "name": "mouth_open.png",
+      "source": "assets/parts/mouth_open.png",
+      "sha256": "20576ca10f7eb02389d5a2fbe52cabd1f649b476a502c755898641e3c2b0da77"
+    },
+    {
+      "name": "mouth_pout.png",
+      "source": "assets/parts/mouth_pout.png",
+      "sha256": "a7e5d2ac2ca7c93f316d12ea3371e9a0cedfaf4e80c3fd5596179d4b92001cf4"
+    },
+    {
+      "name": "mouth_surprised.png",
+      "source": "assets/parts/mouth_surprised.png",
+      "sha256": "d6bfb0c1d1f943db89f77f2f2e7abb802468c31e7f35911ff92d69b7974ef163"
+    },
+    {
+      "name": "rig_manifest.json",
+      "source": "assets/parts/rig_manifest.json",
+      "sha256": "2eedc761e2915ae22711877c5f8ba0053f5491330e7260f3d03ce91ebdc0156b"
+    },
+    {
+      "name": "whale_tail.png",
+      "source": "assets/parts/whale_tail.png",
+      "sha256": "919ceabf7069f9f8222315317fd411d07fe60e2e752f079168fc8faf3cb59786"
+    },
+    {
+      "name": "LICENSE",
+      "source": "LICENSE",
+      "sha256": "27e94c707a970695c2a241fa516e29e0438ddfb35a2f735373aa8fc8aaae6064"
+    }
+  ]
+}

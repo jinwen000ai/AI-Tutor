@@ -2,7 +2,7 @@
 
 工作台的界面组件、状态轮询、HTTP 请求、目标选择、教学交互、录音操作代次、显示确认和记忆操作全部由 Rust 实现，使用 Yew 0.21 编译为 WebAssembly。
 
-`frontend/index.html`、`frontend/style.css`、`frontend/home.css` 是浏览器的静态展示资源。`frontend/bootstrap.js` 仅导入并初始化 wasm-bindgen 生成的模块；应用业务逻辑没有 JavaScript／TypeScript 实现。wasm-bindgen 自动生成的 JavaScript 负责浏览器与 WebAssembly 的标准绑定。
+`frontend/index.html` 与 `frontend/` 下的样式表（`style.css`、`parent-center.css`、`theme.css`、`stage.css`、`pages.css`）是浏览器的静态展示资源；伙伴舞台由 `whale-companion.js`、`robot-companion.js` 等自定义元素绘制，姿态与陪伴状态由 Rust 传入。`frontend/bootstrap.js` 只注册这两个伙伴元素并初始化 wasm-bindgen 生成的模块；应用业务逻辑没有 JavaScript／TypeScript 实现。wasm-bindgen 自动生成的 JavaScript 负责浏览器与 WebAssembly 的标准绑定。
 
 构建：
 
