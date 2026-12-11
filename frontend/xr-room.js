@@ -10,8 +10,10 @@
  * - keeps `state` current: a JSON snapshot of the voice page (mood, status,
  *   draft, review, which actions the app would accept now);
  * - listens for `xr-action` (detail.action: talk-start, talk-end, send,
- *   clear, confirm, redo, adopt, discard, stop) and runs the same messages as
- *   the 2D buttons, so recording, review and stop rules stay the app's;
+ *   clear, confirm, redo, adopt, discard, stop, and for the shared web page
+ *   web-back, web-forward, web-reload, web-stop, web-close, web-search,
+ *   web-fill) and runs the same messages as the 2D buttons, so recording,
+ *   review, stop and page rules stay the app's;
  * - listens for `xr-presence` (detail.presence: off, starting, visible,
  *   blurred, hidden; detail.error on failure).
  *
@@ -21,14 +23,19 @@
  * instead of requestAnimationFrame to confirm that streamed text was shown.
  *
  * The room mirrors the reply and live caption that the page itself
- * displays; it never calls the backend, never opens the microphone by
- * itself, and never moves the camera.
+ * displays; it never calls the backend's API, never opens the microphone by
+ * itself, and never moves the camera. The one exception is the shared web
+ * page's stream (web-stream.js), which carries the page picture in and the
+ * child's clicks and scrolling out, and accepts nothing else.
  */
 import { loadCharacter } from './whale-companion.js';
 
 const SESSION_MODES = Object.freeze({ vr: 'immersive-vr', ar: 'immersive-ar' });
 const OPTIONAL_FEATURES = Object.freeze(['local-floor', 'hand-tracking']);
-const ACTIONS = new Set(['talk-start', 'talk-end', 'send', 'clear', 'confirm', 'redo', 'adopt', 'discard', 'stop']);
+const ACTIONS = new Set([
+  'talk-start', 'talk-end', 'send', 'clear', 'confirm', 'redo', 'adopt', 'discard', 'stop',
+  'web-back', 'web-forward', 'web-reload', 'web-stop', 'web-close', 'web-search', 'web-fill',
+]);
 const HEADSET_BROWSER = /PicoBrowser|PICO|Pico Neo|OculusBrowser|Quest|Wolvic| VR Safari\//i;
 
 /** What this browser can open; `secure` false means WebXR is unavailable over this address. */

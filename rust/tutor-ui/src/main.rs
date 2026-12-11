@@ -40,6 +40,7 @@ mod tutor_stream_state;
 mod view;
 mod voice_loop;
 mod voice_loop_controls;
+mod web_panel;
 mod xr_room;
 
 #[cfg(target_arch = "wasm32")]

@@ -1,8 +1,9 @@
 //! The immersive companion room on headset browsers (frontend/xr-room.js).
 //!
-//! The room draws Xiao Lan and a floating card in WebXR. It mirrors the voice
-//! page and asks for the same messages as the page's own buttons, so the
-//! rules for recording, review, sending and stopping stay the app's. Nothing
+//! The room draws Xiao Lan and a floating card in WebXR, and the shared web
+//! page as a screen while one is open. It mirrors the voice page and asks for
+//! the same messages as the page's own buttons, so the rules for recording,
+//! review, sending, stopping and the shared page stay the app's. Nothing
 //! here opens the microphone, starts a session or moves the camera.
 use crate::recording_draft::ReviewKind;
 use serde_json::json;
@@ -134,6 +135,15 @@ pub enum RoomAction {
     Adopt,
     Discard,
     Stop,
+    WebBack,
+    WebForward,
+    WebReload,
+    WebStop,
+    WebClose,
+    /// Search the web for the draft.
+    WebSearch,
+    /// Type the draft into the shared page.
+    WebFill,
 }
 
 impl RoomAction {
@@ -148,6 +158,13 @@ impl RoomAction {
             "adopt" => RoomAction::Adopt,
             "discard" => RoomAction::Discard,
             "stop" => RoomAction::Stop,
+            "web-back" => RoomAction::WebBack,
+            "web-forward" => RoomAction::WebForward,
+            "web-reload" => RoomAction::WebReload,
+            "web-stop" => RoomAction::WebStop,
+            "web-close" => RoomAction::WebClose,
+            "web-search" => RoomAction::WebSearch,
+            "web-fill" => RoomAction::WebFill,
             _ => return None,
         })
     }
@@ -173,6 +190,12 @@ pub struct RoomState<'a> {
     pub can_review: bool,
     pub can_stop: bool,
     pub error: &'a str,
+    /// This computer can show a shared web page.
+    pub web: bool,
+    /// A shared page is open and ready for typing.
+    pub web_ready: bool,
+    pub can_web_search: bool,
+    pub can_web_fill: bool,
 }
 
 impl RoomState<'_> {
@@ -202,6 +225,10 @@ impl RoomState<'_> {
             "canReview": self.can_review,
             "canStop": self.can_stop,
             "error": self.error,
+            "web": self.web,
+            "webReady": self.web_ready,
+            "canWebSearch": self.can_web_search,
+            "canWebFill": self.can_web_fill,
         })
         .to_string()
     }
@@ -358,7 +385,10 @@ mod tests {
         assert_eq!(RoomAction::parse("talk-start"), Some(RoomAction::TalkStart));
         assert_eq!(RoomAction::parse("talk-end"), Some(RoomAction::TalkEnd));
         assert_eq!(RoomAction::parse("discard"), Some(RoomAction::Discard));
+        assert_eq!(RoomAction::parse("web-search"), Some(RoomAction::WebSearch));
+        assert_eq!(RoomAction::parse("web-close"), Some(RoomAction::WebClose));
         assert_eq!(RoomAction::parse("exit"), None);
+        assert_eq!(RoomAction::parse("web-open"), None);
         assert_eq!(RoomAction::parse("record"), None);
         assert_eq!(RoomAction::parse(""), None);
     }
@@ -435,6 +465,21 @@ mod tests {
         assert_eq!(value["review"]["text"], "海豚为什么会跳？");
         assert_eq!(value["canStop"], true);
         assert_eq!(value["canSend"], false);
+        assert_eq!(value["web"], false);
+        assert_eq!(value["webReady"], false);
+        let browsing = RoomState {
+            draft: "蓝鲸",
+            web: true,
+            web_ready: true,
+            can_web_search: true,
+            can_web_fill: true,
+            ..RoomState::default()
+        };
+        let value: Value = serde_json::from_str(&browsing.to_json()).unwrap();
+        assert_eq!(value["web"], true);
+        assert_eq!(value["webReady"], true);
+        assert_eq!(value["canWebSearch"], true);
+        assert_eq!(value["canWebFill"], true);
         let none: Value = serde_json::from_str(&RoomState::default().to_json()).unwrap();
         assert!(none["review"].is_null());
     }

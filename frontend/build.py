@@ -24,7 +24,7 @@ def main():
                     '--out-name','tutor_ui',str(root/'target/ui/wasm32-unknown-unknown/release/tutor-ui.wasm')],
                    cwd=root, check=True)
     shutil.copyfile(frontend/'index.html',output/'index.html')
-    for name in ['style.css','parent-center.css','theme.css','stage.css','pages.css','bootstrap.js','robot-companion.js','whale-companion.js','whale-engine.js','whale-rig.js','companion-pose.js','scene-camera.js','companion-roaming.js','xr-room.js','xr-scene.js','xr-whale.js','xr-panel.js','xr-environment.js','app-icon.svg','manifest.webmanifest']:
+    for name in ['style.css','parent-center.css','theme.css','stage.css','pages.css','bootstrap.js','robot-companion.js','whale-companion.js','whale-engine.js','whale-rig.js','companion-pose.js','scene-camera.js','companion-roaming.js','xr-room.js','xr-scene.js','xr-whale.js','xr-panel.js','xr-environment.js','xr-web.js','web-stream.js','web-panel.js','app-icon.svg','manifest.webmanifest']:
         shutil.copyfile(frontend/name,assets/name)
     companion = json.loads((root/'models/companion/whale-maid.json').read_text(encoding='utf-8'))
     character = assets/'whale-maid'

@@ -17,6 +17,7 @@ use crate::{
     voice_loop::{
         Device as LoopDevice, LoopKey, Owner as LoopOwner, Phase as LoopPhase, VoiceLoop,
     },
+    web_panel::{WebAction, WebEvents},
     xr_room::{self, PresenceChange, RoomAction, RoomEvents},
 };
 use gloo_timers::callback::Timeout;
@@ -97,6 +98,8 @@ pub enum Msg {
     XrSupport(xr_room::Support),
     XrPresence(PresenceChange),
     XrAction(RoomAction),
+    Web(WebAction),
+    WebDone(u64, ApiResult),
     CloseSegmentSpeech,
     SpeechClosed(u64, SpeechKey, ApiResult),
     ToggleTeacher,
@@ -249,6 +252,15 @@ pub struct App {
     pub xr_presence: xr_room::Presence,
     pub xr_error: String,
     _xr_events: Option<RoomEvents>,
+    /// The shared web page's request in flight, by the name the page
+    /// element shows as busy, and the last error it returned.
+    pub web_busy: Option<&'static str>,
+    pub web_error: String,
+    web_seq: u64,
+    /// The page status a web request returned, kept over any state poll
+    /// that left before it (the poll's sequence number at that time).
+    web_status: Option<(u64, Value)>,
+    _web_events: Option<WebEvents>,
     _route_listener: Option<RouteListener>,
 }
 
@@ -1447,6 +1459,11 @@ impl Component for App {
                 ctx.link().callback(Msg::XrAction),
                 ctx.link().callback(Msg::XrPresence),
             ),
+            web_busy: None,
+            web_error: String::new(),
+            web_seq: 0,
+            web_status: None,
+            _web_events: WebEvents::new(ctx.link().callback(Msg::Web)),
             _route_listener: route_listener,
         }
     }
@@ -1652,7 +1669,16 @@ impl Component for App {
                 }
                 self.state_loading = false;
                 match result {
-                    Ok(data) => {
+                    Ok(mut data) => {
+                        // A poll that left before the last page request
+                        // answered must not show the page as it was before.
+                        match self.web_status.take() {
+                            Some((after, status)) if seq <= after => {
+                                data["shared_browser"] = status.clone();
+                                self.web_status = Some((after, status));
+                            }
+                            _ => {}
+                        }
                         if self
                             .comparison_refresh_after
                             .is_some_and(|required| seq >= required)
@@ -1981,9 +2007,52 @@ impl Component for App {
                     RoomAction::Adopt => Msg::AdoptRecordingText(ReviewKind::Submission, false),
                     RoomAction::Discard => Msg::DismissRecordingText(ReviewKind::Submission),
                     RoomAction::Stop if self.stop_available() => Msg::Action(Action::Stop),
+                    RoomAction::WebBack => Msg::Web(WebAction::Back),
+                    RoomAction::WebForward => Msg::Web(WebAction::Forward),
+                    RoomAction::WebReload => Msg::Web(WebAction::Reload),
+                    RoomAction::WebStop => Msg::Web(WebAction::Stop),
+                    RoomAction::WebClose => Msg::Web(WebAction::Close),
+                    RoomAction::WebSearch => Msg::Web(WebAction::SearchDraft),
+                    RoomAction::WebFill => Msg::Web(WebAction::FillDraft),
                     _ => return false,
                 };
                 return <Self as Component>::update(self, ctx, msg);
+            }
+            Msg::Web(action) => {
+                // One page request at a time; closing never waits for one.
+                if self.web_busy.is_some() && action != WebAction::Close {
+                    return false;
+                }
+                let Some((path, body)) = action.request(&self.data["shared_browser"], &self.input)
+                else {
+                    return false;
+                };
+                self.web_busy = Some(action.busy());
+                self.web_error.clear();
+                self.web_seq += 1;
+                let seq = self.web_seq;
+                ctx.link().send_future(async move {
+                    Msg::WebDone(seq, api(path, "POST", Some(body)).await)
+                });
+            }
+            Msg::WebDone(seq, result) => {
+                if seq != self.web_seq {
+                    return false;
+                }
+                self.web_busy = None;
+                // The draft stays as it was: searching for it or typing it
+                // into the page never sends or clears it.
+                match result {
+                    Ok(status) if status.is_object() => {
+                        self.web_status = Some((self.state_seq, status.clone()));
+                        self.data["shared_browser"] = status;
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        self.web_error = error;
+                        ctx.link().send_message(Msg::FetchState(true));
+                    }
+                }
             }
             Msg::CloseSegmentSpeech => {
                 self.pause_voice_loop(ctx, "user");

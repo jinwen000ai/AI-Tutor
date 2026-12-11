@@ -121,6 +121,7 @@ pub struct Workstation {
     pub audio: Arc<AudioService>,
     pub ptz: NativePTZ,
     pub provider: Arc<KimiProvider>,
+    pub shared_browser: Arc<crate::shared_browser::SharedBrowser>,
     memory_worker: MemoryWorker,
     local_memory: Arc<memory_retrieval::MemoryRetrievalRuntime>,
     memory_schedule_started: AtomicBool,
@@ -152,6 +153,7 @@ impl Workstation {
             audio: Arc::new(AudioService::new_for_workstation(root.clone())),
             ptz: NativePTZ::with_camera(root.clone(), camera),
             provider: Arc::new(KimiProvider::new_for_workstation(root.clone())?),
+            shared_browser: crate::shared_browser::SharedBrowser::new(root.clone()),
             memory_worker: MemoryWorker::new(),
             local_memory: Arc::new(memory_retrieval::MemoryRetrievalRuntime::default()),
             memory_schedule_started: AtomicBool::new(false),
@@ -281,7 +283,7 @@ impl Workstation {
         });
         let world = crate::companion::world_snapshot(companion_identity.as_ref(), &camera, "lite");
         Ok(
-            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world}}),
+            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world},"shared_browser":self.shared_browser.status_json()}),
         )
     }
     async fn cancel(&self) -> Result<()> {
@@ -437,6 +439,8 @@ impl Workstation {
                 json!({"request_id":null,"local_action":"请在学习记忆中选择具体条目并忘记，或发送“忘记全部记忆”。本次请求未发送远程模型。"}),
             );
         }
+        // What is on the shared page right now, read before the turn is recorded.
+        let shared_page = self.shared_browser.context_snapshot().await;
         let speech_epoch = (self.delivery_mode.segment_speech() && auto_speak)
             .then(|| self.audio.reserve_speech_epoch());
         let (request, epoch, retrieval) = {
@@ -459,7 +463,10 @@ impl Workstation {
             temporary_help_style::apply(&mut fast, text, &eid);
             store.checkpoint(sid, &fast)?;
             let session = store.session(sid)?;
-            let vision = self.camera.status();
+            let mut vision = self.camera.status();
+            if let Some(page) = shared_page {
+                vision["shared_page"] = page;
+            }
             let context = match build_context(store, &session, &learner, text, &eid, &vision) {
                 Ok(v) => v,
                 Err(e) => {
@@ -719,6 +726,7 @@ impl Workstation {
         self.local_memory.preempt();
         let _ = self.final_asr.preempt(&self.audio);
         self.pause_voice_loop(None, "shutdown");
+        self.shared_browser.shutdown().await;
         {
             let _guard = self.control.lock().await;
             if let Some((namespace, sid)) = self.current.lock().unwrap().as_ref() {
@@ -1103,6 +1111,36 @@ async fn dispatch(
             app.parent_digest()
         }
         ("GET", ["api", "ui", "preferences"]) => app.ui_preferences.lock().unwrap().get(),
+        // The shared web page starts only when the child opens it.
+        ("GET", ["api", "browser"]) => Ok(app.shared_browser.status_json()),
+        ("POST", ["api", "browser", "open"]) => {
+            allowed_keys(data, &["input"])?;
+            let input = match data.get("input") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(text(data, "input", 0, crate::shared_browser::guard::MAX_URL)?),
+            };
+            let preferences = app.ui_preferences.lock().unwrap().get()?;
+            let language = if preferences["ui_language"] == "en" { "en" } else { "zh" };
+            app.shared_browser.open(input, language).await
+        }
+        ("POST", ["api", "browser", "history"]) => {
+            allowed_keys(data, &["action"])?;
+            app.shared_browser.history(text(data, "action", 1, 16)?).await
+        }
+        ("POST", ["api", "browser", "text"]) => {
+            allowed_keys(data, &["text"])?;
+            let words = text(data, "text", 1, crate::shared_browser::MAX_TEXT)?;
+            app.shared_browser.insert_text(words).await
+        }
+        ("POST", ["api", "browser", "key"]) => {
+            allowed_keys(data, &["key"])?;
+            app.shared_browser.key(text(data, "key", 1, 16)?)?;
+            Ok(app.shared_browser.status_json())
+        }
+        ("POST", ["api", "browser", "close"]) => {
+            allowed_keys(data, &[])?;
+            Ok(app.shared_browser.close().await)
+        }
         ("POST", ["api", "ui", "preferences"]) => {
             allowed_keys(data, &["ui_language"])?;
             let value = app.ui_preferences.lock().unwrap().set_language(text(
@@ -1764,6 +1802,7 @@ pub fn router(app: Arc<Workstation>) -> Router {
     Router::new()
         .route("/api/events", get(events))
         .route("/api/video/stream", get(crate::video_stream::upgrade))
+        .route("/api/browser/stream", get(crate::shared_browser::stream::upgrade))
         .route(
             "/api/learners/{lid}/sessions",
             get(activity_history::catalog),
@@ -1794,6 +1833,10 @@ mod experiment_api_tests;
 #[cfg(test)]
 #[path = "help_preference_api_tests.rs"]
 mod help_preference_api_tests;
+
+#[cfg(test)]
+#[path = "shared_browser_api_tests.rs"]
+mod shared_browser_api_tests;
 
 #[cfg(test)]
 #[path = "voice_loop_integration_tests.rs"]

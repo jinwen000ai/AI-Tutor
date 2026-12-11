@@ -18,6 +18,7 @@
 | 共享陪伴协议 | Rust `companion` 模块提供身份、真实能力目录、感知世界投影与分级 MotionPlan 校验；不启动模型或设备 |
 | 快慢记忆、来源、中文召回、删除 | Rust / rusqlite / SQLite，真实与模拟独立数据库 |
 | 物理云台 | Rust状态与冻结保护；校准失败后禁止一切应用运动命令 |
+| 一起看网页 | Rust 通过 DevTools 协议管理独立的无头 Edge/Chrome（临时配置、仅本机控制端口、请求逐个检查只放行公开网站），画面经有确认的最新帧 WebSocket 传给界面 |
 
 所有应用和界面逻辑由Rust编写。CSS/HTML以及wasm-bindgen自动生成的浏览器桥接文件属于必要静态资产；官方Kimi CLI及本地推理引擎作为外部依赖使用。运行不启动Python、PowerShell、Node或npm来承载应用逻辑。
 

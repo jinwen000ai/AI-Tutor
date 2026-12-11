@@ -20,6 +20,9 @@ fn request_timeout_ms(path: &str, method: &str) -> u32 {
         15_000
     } else if path == "/api/audio/final-asr/stop" {
         50_000
+    } else if path == "/api/browser/open" {
+        // Starting Edge or Chrome and loading the first page.
+        45_000
     } else {
         20_000
     }
@@ -224,6 +227,8 @@ mod tests {
             request_timeout_ms("/api/audio/local-asr/stop", "POST"),
             15_000
         );
+        assert_eq!(request_timeout_ms("/api/browser/open", "POST"), 45_000);
+        assert_eq!(request_timeout_ms("/api/browser/history", "POST"), 20_000);
     }
     #[test]
     fn finish_and_new_activity_save_the_last_observation_first() {

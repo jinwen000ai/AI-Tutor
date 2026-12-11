@@ -8,12 +8,16 @@
  *
  * Input: hold the trigger (or pinch) anywhere to talk, point at a button on
  * the card and press to use it, squeeze while pointing at Xiao Lan to say
- * hello. onAfterFrame runs after each drawn frame, so paint callbacks the page
- * queued fire only once the mirrored text is on screen.
+ * hello. While the child and Xiao Lan look at a web page together, it hangs
+ * in front of the child: pressing on it clicks the page, the thumbstick
+ * scrolls it, and its toolbar asks the app for back, forward, reload and
+ * close (see xr-web.js). onAfterFrame runs after each drawn frame, so paint
+ * callbacks the page queued fire only once the mirrored text is on screen.
  */
 import * as THREE from './vendor/three/three.module.min.js';
 import { XrCompanion } from './xr-whale.js';
 import { XrPanel, panelModel } from './xr-panel.js';
+import { XrWebScreen } from './xr-web.js';
 import { createEnvironment } from './xr-environment.js';
 
 const RAY_VERTEX = `
@@ -40,6 +44,11 @@ const RAY_TALK = new THREE.Color(0x7fa2ee);
 const RAY_LENGTH = 1.2;
 /** Assumed eye height when the device offers no floor-level space. */
 const FALLBACK_EYE_HEIGHT = 1.45;
+/** Xiao Lan walks to her place beside the web page in this many seconds. */
+const GLIDE_SECONDS = 0.9;
+/** A hover move is sent once the ray has moved this far across the page. */
+const HOVER_STEP = 0.0015;
+const easeInOut = t => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
 function makeRay() {
   // A thin tapered beam reads better than a 1 px line on high-density displays.
@@ -151,6 +160,10 @@ export class XrScene {
     this.ended = false;
     this.viewer = new THREE.Vector3(0, FALLBACK_EYE_HEIGHT, 0);
     this.floorY = 0;
+    this.room = null;
+    this.browsing = false;
+    this.glide = null;
+    this.webHoverUv = null;
   }
 
   async start(session) {
@@ -192,6 +205,8 @@ export class XrScene {
     this.scene.add(this.companion.root);
     this.panel = new XrPanel({ anisotropy });
     this.scene.add(this.panel.mesh);
+    this.web = new XrWebScreen({ anisotropy, lang: this.lang });
+    this.scene.add(this.web.group);
     this.raycaster = new THREE.Raycaster();
     this._setupInput();
 
@@ -213,7 +228,10 @@ export class XrScene {
     const xr = this.renderer.xr;
     this.pointers = [0, 1].map(index => {
       const controller = xr.getController(index);
-      const pointer = { index, controller, source: null, ray: makeRay(), cursor: makeCursor(), region: null, onPanel: false, pressed: null, talking: false };
+      const pointer = {
+        index, controller, source: null, ray: makeRay(), cursor: makeCursor(), region: null, onPanel: false,
+        target: null, uv: null, lastUv: null, webDown: false, pressed: null, talking: false,
+      };
       controller.add(pointer.ray);
       this.scene.add(controller, pointer.cursor);
       controller.addEventListener('connected', event => {
@@ -223,6 +241,10 @@ export class XrScene {
       });
       controller.addEventListener('disconnected', () => {
         if (pointer.talking) this._talkEnd(pointer);
+        if (pointer.webDown) {
+          pointer.webDown = false;
+          this.web.pointer('up', pointer.lastUv);
+        }
         pointer.source = null;
         pointer.pressed = null;
         pointer.ray.visible = false;
@@ -246,21 +268,38 @@ export class XrScene {
   _aim(pointer) {
     pointer.region = null;
     pointer.onPanel = false;
+    pointer.target = null;
+    pointer.uv = null;
     if (!pointer.source) return;
     // three sets controller poses before this frame's callback; bring world matrices up to date.
     pointer.controller.updateMatrixWorld(true);
     this.raycaster.setFromXRController(pointer.controller);
-    const hit = this.raycaster.intersectObject(this.panel.mesh, false)[0];
+    const targets = this.web.group.visible ? [this.panel.mesh, this.web.screen, this.web.toolbar] : [this.panel.mesh];
+    const hit = this.raycaster.intersectObjects(targets, false)[0];
     const length = hit ? hit.distance : RAY_LENGTH;
     pointer.ray.scale.set(1, 1, Math.max(0.05, length));
     if (hit?.uv) {
       pointer.onPanel = true;
-      const region = this.panel.regionAt(hit.uv);
+      let region = null;
+      let surface = this.panel.mesh;
+      if (hit.object === this.panel.mesh) {
+        pointer.target = 'card';
+        region = this.panel.regionAt(hit.uv);
+      } else if (hit.object === this.web.toolbar) {
+        pointer.target = 'toolbar';
+        region = this.web.regionAt(hit.uv);
+        surface = this.web.group;
+      } else {
+        pointer.target = 'screen';
+        pointer.uv = hit.uv.clone();
+        pointer.lastUv = pointer.uv;
+        surface = this.web.group;
+      }
       pointer.region = region?.enabled ? region : null;
       pointer.cursor.visible = true;
       pointer.cursor.userData.ring.visible = !pointer.region;
       pointer.cursor.position.copy(hit.point);
-      pointer.cursor.quaternion.copy(this.panel.mesh.quaternion);
+      pointer.cursor.quaternion.copy(surface.quaternion);
       pointer.cursor.translateZ(0.002);
     } else {
       pointer.cursor.visible = false;
@@ -277,18 +316,35 @@ export class XrScene {
       if (region.hold) this._talkStart(pointer);
       return;
     }
-    // Pressing on the card's background does nothing; anywhere else talks.
+    // Pressing on the web page clicks it; on the card's background nothing
+    // happens; anywhere else talks.
+    if (pointer.target === 'screen') {
+      if (this.web.ready && !this.pointers.some(other => other.webDown)) {
+        pointer.webDown = true;
+        this.web.pointer('down', pointer.uv);
+        this._pulse(pointer, 0.18, 12);
+      }
+      return;
+    }
     if (!pointer.onPanel) this._talkStart(pointer);
   }
 
   _selectEnd(pointer) {
     if (pointer.talking) this._talkEnd(pointer);
+    if (pointer.webDown) {
+      pointer.webDown = false;
+      this._aim(pointer);
+      // Released off the page: the press ends where the ray last was on it.
+      this.web.pointer('up', pointer.uv ?? pointer.lastUv);
+    }
     const pressed = pointer.pressed;
     pointer.pressed = null;
     if (!pressed || pressed === 'talk') return;
     this._aim(pointer);
     if (pointer.region?.id !== pressed) return;
     if (pressed === 'exit') this.end();
+    else if (pressed === 'web-page-up') this.web.page(-1);
+    else if (pressed === 'web-page-down') this.web.page(1);
     else this.onAction(pressed);
   }
 
@@ -342,15 +398,63 @@ export class XrScene {
     const right = new THREE.Vector3(-forward.z, 0, forward.x);
     const floor = this.floorY ?? p.y - FALLBACK_EYE_HEIGHT;
     const feet = new THREE.Vector3(p.x, floor, p.z);
-    this.companion.placeAt(feet.clone().addScaledVector(forward, 1.45), head);
-    // The card sits front-right, below eye level and turned toward the child.
-    const card = head.clone().addScaledVector(forward, 0.78).addScaledVector(right, 0.44);
-    card.y = THREE.MathUtils.clamp(p.y - 0.3, floor + 0.7, floor + 1.55);
-    this.panel.mesh.position.copy(card);
-    this.panel.mesh.lookAt(head);
+    this.room = { head, forward, right, floor, feet };
     this.environment.group.position.copy(feet);
     this.environment.group.rotation.y = Math.atan2(-forward.x, -forward.z);
+    this.browsing = this.web.open;
+    this._layout(true);
     this.placed = true;
+  }
+
+  /**
+   * Places Xiao Lan, the card and the web page around where the child stood
+   * when the room opened. While a page is open it hangs straight ahead,
+   * Xiao Lan stands to its left and the card moves right to clear it.
+   */
+  _layout(snap) {
+    const { head, forward, right, floor, feet } = this.room;
+    const browsing = this.browsing;
+    const companion = browsing
+      ? feet.clone().addScaledVector(forward, 1.25).addScaledVector(right, -1.02)
+      : feet.clone().addScaledVector(forward, 1.45);
+    if (snap || this.reducedMotion) {
+      this.companion.placeAt(companion, head);
+      this.glide = null;
+    } else {
+      this.glide = { from: this.companion.root.position.clone(), to: companion, t: 0 };
+    }
+    // The card sits front-right, below eye level and turned toward the child.
+    const card = head.clone()
+      .addScaledVector(forward, browsing ? 0.62 : 0.78)
+      .addScaledVector(right, browsing ? 0.7 : 0.44);
+    card.y = THREE.MathUtils.clamp(head.y - (browsing ? 0.34 : 0.3), floor + 0.7, floor + 1.55);
+    this.panel.mesh.position.copy(card);
+    this.panel.mesh.lookAt(head);
+    const screen = head.clone().addScaledVector(forward, 1.3);
+    screen.y = THREE.MathUtils.clamp(head.y - 0.06, floor + 0.95, floor + 1.75);
+    this.web.group.position.copy(screen);
+    this.web.group.lookAt(head);
+  }
+
+  /** Web input that is not a button: hover moves and thumbstick scrolling. */
+  _webInput(dt) {
+    if (!this.web.group.visible) {
+      this.webHoverUv = null;
+      return;
+    }
+    const active = this.pointers.find(pointer => pointer.webDown) ?? this.pointers.find(pointer => pointer.target === 'screen');
+    if (active?.uv) {
+      const last = this.webHoverUv;
+      if (!last || Math.abs(last.x - active.uv.x) + Math.abs(last.y - active.uv.y) > HOVER_STEP) {
+        this.web.pointer('move', active.uv);
+        this.webHoverUv = active.uv.clone();
+      }
+    }
+    for (const pointer of this.pointers) {
+      const axes = pointer.source?.gamepad?.axes;
+      if (pointer.target !== 'screen' || !axes || axes.length < 4) continue;
+      this.web.scroll(pointer.uv, axes[2], axes[3], dt);
+    }
   }
 
   _frame(time, frame) {
@@ -362,6 +466,16 @@ export class XrScene {
       const p = pose.transform.position;
       this.viewer.set(p.x, p.y, p.z);
       if (!this.placed) this._place(pose);
+    }
+    const browsing = this.web.open;
+    if (this.placed && browsing !== this.browsing) {
+      this.browsing = browsing;
+      this._layout(false);
+    }
+    if (this.glide) {
+      this.glide.t = Math.min(1, this.glide.t + dt / GLIDE_SECONDS);
+      this.companion.root.position.lerpVectors(this.glide.from, this.glide.to, easeInOut(this.glide.t));
+      if (this.glide.t >= 1) this.glide = null;
     }
     const state = this.getState() ?? {};
     if (this.talker && state.canTalk !== true && state.recording !== true && state.recordStartPending !== true) {
@@ -376,6 +490,8 @@ export class XrScene {
     }
     this.companion.update(dt, this.viewer);
     this.panel.mesh.updateMatrixWorld();
+    this.web.update(this._hover, this._pressed);
+    this.web.group.updateMatrixWorld(true);
     let hover = null;
     let pressed = null;
     for (const pointer of this.pointers) {
@@ -383,8 +499,11 @@ export class XrScene {
       if (pointer.pressed) pressed = pointer.pressed;
       if (!hover && pointer.region) hover = pointer.region.id;
     }
+    this._hover = hover;
+    this._pressed = pressed;
+    this._webInput(dt);
     const mirror = this.getMirror() ?? {};
-    this.panel.update(panelModel(state, mirror, { lang: this.lang, input: this.inputKind, mode: this.mode }), hover, pressed);
+    this.panel.update(panelModel(state, mirror, { lang: this.lang, input: this.inputKind, mode: this.mode, browsing: this.browsing }), hover, pressed);
     for (const dots of this.hands) dots.update();
     this.environment.update(time / 1000);
     this.renderer.render(this.scene, this.camera);
@@ -406,9 +525,13 @@ export class XrScene {
         child.material.dispose();
       }
     }
+    for (const pointer of this.pointers ?? []) {
+      if (pointer.webDown) this.web?.pointer('up', pointer.lastUv);
+    }
     for (const dots of this.hands ?? []) dots.dispose();
     this.companion?.dispose();
     this.panel?.dispose();
+    this.web?.dispose();
     this.environment?.dispose();
     this.renderer?.dispose();
     this.canvas?.remove();

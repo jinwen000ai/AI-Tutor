@@ -94,6 +94,29 @@ fn count(context: &mut Value, key: &str, number: usize) {
     context["context_selection"][key] = json!(number);
 }
 
+/// The web page the learner and the companion are viewing together, as quoted
+/// page text. It is current but optional: it is shortened, then left out,
+/// rather than crowd out the learner's words or the required facts.
+fn attach_shared_page(context: &mut Value, page: &Value) {
+    for limit in [None, Some(600), Some(0)] {
+        let mut page = page.clone();
+        if let Some(limit) = limit {
+            for key in ["visible_text", "selection", "description"] {
+                let text: String = page[key].as_str().unwrap_or("").chars().take(limit).collect();
+                page[key] = json!(text);
+            }
+            page["shortened"] = json!(true);
+        }
+        let mut trial = context.clone();
+        trial["shared_page"] = page;
+        if fits(&trial) {
+            *context = trial;
+            return;
+        }
+    }
+    count(context, "omitted_shared_page", 1);
+}
+
 /// Select retrieval text independently of the teaching goal. Concrete input is
 /// kept verbatim; only a complete continuation command borrows the goal. Any
 /// future query encoder must consume this same selection, not append the goal.
@@ -306,6 +329,9 @@ fn build_context_inner(
         fits(&context),
         "完整输入与必要事实超过本机上下文上限；未截断事实，请缩短输入或开始新活动"
     );
+    if let Some(page) = vision.get("shared_page").filter(|page| page.is_object()) {
+        attach_shared_page(&mut context, page);
+    }
     // The explicit choice is current; the selected goal and plan remain history.
     // Resolve again from Store rather than trusting a caller-supplied snapshot.
     let continuation = store.session_continuation(sid)?;
@@ -655,6 +681,41 @@ mod tests {
         )?;
         let context = build_context(&store, &store.session(sid)?, &a, "停车", &eid, &json!({}))?;
         ensure!(!context.to_string().contains("UNDELIVERED_SECRET"));
+        Ok(())
+    }
+    #[test]
+    fn shared_page_joins_as_quoted_text_and_gives_way_to_the_learner() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(dir.path().join("page.db"), "real")?;
+        let learner = store.create_learner("A", "zh", "one_step")?;
+        let session = store.create_session(s(&learner, "learner_id"))?;
+        let page = json!({"source":"shared_browser","title":"海豚","url":"https://example.com/",
+            "description":"","selection":"","visible_text":"海豚会跳。".repeat(300),"note":"外部资料"});
+        let event = store.event(
+            s(&learner, "learner_id"),
+            s(&session, "session_id"),
+            "learner_report",
+            &json!({"text":"这是什么？"}),
+        )?;
+        let vision = json!({"selected_status":"none","shared_page":page});
+        let context = build_context(&store, &session, &learner, "这是什么？", &event, &vision)?;
+        ensure!(context["shared_page"] == page, "the page joins whole when it fits");
+        ensure!(context["vision"].get("shared_page").is_none());
+        ensure!(build_context(&store, &session, &learner, "这是什么？", &event, &json!({}))?
+            .get("shared_page")
+            .is_none());
+        // Under a tight budget the page is shortened, then left out entirely.
+        let whole = json!({"user_input":"","shared_page":page}).to_string().chars().count();
+        let budget = MAX_CONTEXT_CHARS - 256;
+        let mut tight = json!({"user_input":"字".repeat(budget - whole + 40)});
+        attach_shared_page(&mut tight, &page);
+        ensure!(tight["shared_page"]["shortened"] == true);
+        ensure!(tight["shared_page"]["visible_text"].as_str().unwrap().chars().count() == 600);
+        ensure!(tight["shared_page"]["title"] == "海豚" && fits(&tight));
+        let mut full = json!({"user_input":"字".repeat(budget - 40)});
+        attach_shared_page(&mut full, &page);
+        ensure!(full.get("shared_page").is_none());
+        ensure!(full["context_selection"]["omitted_shared_page"] == 1);
         Ok(())
     }
     #[test]

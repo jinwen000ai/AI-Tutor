@@ -41,6 +41,8 @@ export const PANEL_COPY = Object.freeze({
     send: '发送', clear: '清空', confirm: '确认发送', redo: '重说', adopt: '用这段话', discard: '放弃',
     talk: '按住说话', release: '松开结束', stop: '停止', exit: '退出 VR', exitMr: '退出 MR',
     hintController: '也可以在任意处按住扳机', hintHand: '也可以在任意处捏住手指',
+    hintBrowsingController: '指向网页以外按住扳机也能说', hintBrowsingHand: '指向网页以外捏住手指也能说',
+    webSearch: '在网页里搜', webFill: '填进网页',
   },
   en: {
     ready: 'Xiao Lan is here', offline: 'No conversation yet', listening: 'Xiao Lan is listening',
@@ -51,6 +53,8 @@ export const PANEL_COPY = Object.freeze({
     send: 'Send', clear: 'Clear', confirm: 'Confirm and send', redo: 'Record again', adopt: 'Use this', discard: 'Discard',
     talk: 'Hold to talk', release: 'Release to finish', stop: 'Stop', exit: 'Exit VR', exitMr: 'Exit MR',
     hintController: 'or hold the trigger anywhere', hintHand: 'or pinch anywhere',
+    hintBrowsingController: 'or hold the trigger away from the page', hintBrowsingHand: 'or pinch away from the page',
+    webSearch: 'Search the web', webFill: 'Type into page',
   },
 });
 
@@ -59,9 +63,12 @@ const copyFor = lang => PANEL_COPY[lang === 'en' ? 'en' : 'zh'];
 /**
  * What the card shows for an app state snapshot (see xr-room.js) and the
  * text mirrored from the page. Every action carries whether the app would
- * accept it now; disabled buttons are drawn but ignore presses.
+ * accept it now; disabled buttons are drawn but ignore presses. Where this
+ * computer can show a shared web page (`state.web`), the draft can also be
+ * searched on the web, and typed into the page while one is ready
+ * (`state.webReady`).
  */
-export function panelModel(state = {}, mirror = {}, { lang = 'zh', input = 'controller', mode = 'vr' } = {}) {
+export function panelModel(state = {}, mirror = {}, { lang = 'zh', input = 'controller', mode = 'vr', browsing = false } = {}) {
   const copy = copyFor(lang);
   const session = state.session === true;
   const statusState = typeof state.statusState === 'string' ? state.statusState : 'idle';
@@ -94,10 +101,15 @@ export function panelModel(state = {}, mirror = {}, { lang = 'zh', input = 'cont
       { id: 'discard', label: copy.discard, kind: 'secondary', enabled: true },
     ] };
   } else if (typeof state.draft === 'string' && state.draft.trim()) {
-    heard = { label: copy.draft, text: state.draft.trim(), tone: 'draft', actions: [
-      { id: 'send', label: copy.send, kind: 'primary', enabled: state.canSend === true },
-      { id: 'clear', label: copy.clear, kind: 'secondary', enabled: state.canClear !== false },
-    ] };
+    const actions = [{ id: 'send', label: copy.send, kind: 'primary', enabled: state.canSend === true }];
+    if (state.web === true) {
+      actions.push({ id: 'web-search', label: copy.webSearch, kind: 'secondary', enabled: state.canWebSearch === true });
+      if (state.webReady === true) {
+        actions.push({ id: 'web-fill', label: copy.webFill, kind: 'secondary', enabled: state.canWebFill === true });
+      }
+    }
+    actions.push({ id: 'clear', label: copy.clear, kind: 'secondary', enabled: state.canClear !== false });
+    heard = { label: copy.draft, text: state.draft.trim(), tone: 'draft', actions };
   }
 
   const reply = typeof mirror.reply === 'string' ? mirror.reply.trim() : '';
@@ -109,7 +121,9 @@ export function panelModel(state = {}, mirror = {}, { lang = 'zh', input = 'cont
     talk: { id: 'talk', label: state.recording ? copy.release : copy.talk, enabled: state.canTalk === true || state.recording === true, active: state.recording === true },
     stop: state.canStop === true ? { id: 'stop', label: copy.stop, enabled: true } : null,
     exit: { id: 'exit', label: mode === 'ar' ? copy.exitMr : copy.exit, enabled: true },
-    hint: input === 'hand' ? copy.hintHand : copy.hintController,
+    hint: browsing
+      ? (input === 'hand' ? copy.hintBrowsingHand : copy.hintBrowsingController)
+      : (input === 'hand' ? copy.hintHand : copy.hintController),
     error: typeof state.error === 'string' ? state.error : '',
   };
 }

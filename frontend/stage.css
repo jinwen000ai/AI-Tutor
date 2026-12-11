@@ -170,7 +170,9 @@
 .robot-motion-panel > summary,
 .voice-links a,
 .voice-links .xr-enter,
-.voice-links .xr-note {
+.voice-links .xr-note,
+.voice-links .web-enter,
+.voice-links .web-note {
   -webkit-backdrop-filter: var(--blur-s);
   backdrop-filter: var(--blur-s);
 }
@@ -897,6 +899,10 @@ ai-tutor-xr-room { display: none !important; }
 @media (max-width: 1100px) {
   .voice-companion { --halo-x: 50%; }
   .voice-companion > .home-robot-scene .robot-companion { right: 0; }
+  /* The companion tools (switch and reset, about 134px) now share the links'
+     line: they keep the page gutter, and the links wrap before reaching them. */
+  .voice-companion .robot-topline { right: var(--page-gutter); }
+  .voice-links { max-width: calc(100% - var(--page-gutter) * 2 - 142px); }
   /* Bubbles move under the companion once the side gutter gets narrow. */
   .voice-bubbles { top: auto; right: 0; bottom: 8px; left: 0; width: auto; max-height: 46%; margin: 0 auto; max-width: 680px; transform: none; }
   .voice-caption::before { top: -6px; left: 40px; }
@@ -940,7 +946,8 @@ ai-tutor-xr-room { display: none !important; }
 @media (max-width: 760px) {
   .voice-companion { gap: 8px; padding: var(--header-h) 12px calc(var(--dock-space) + 4px); --halo-y: 36%; --halo-size: min(100vw, 56vh); }
   .voice-companion::after { height: 46vh; }
-  .voice-links { top: calc(var(--header-h) + 4px); left: 12px; }
+  .voice-links { top: calc(var(--header-h) + 6px); left: 12px; max-width: calc(100% - 24px - 142px); }
+  .voice-companion .robot-topline { right: 12px; }
   .voice-links a { min-height: 38px; padding: 0 14px 0 11px; font-size: 13px; }
   .voice-companion > .home-robot-scene { min-height: 260px; }
   .voice-bubbles { gap: 8px; max-height: 52%; bottom: 4px; }
@@ -961,6 +968,7 @@ ai-tutor-xr-room { display: none !important; }
   .home-talk-button, .home-activities-link { min-height: 52px; }
   .robot-tools > .robot-character-switch span { display: none; }
   .robot-tools > .robot-character-switch { width: 38px; padding: 0; }
+  .voice-links { max-width: calc(100% - 24px - 92px); }
 }
 @media (max-height: 720px) and (min-width: 861px) {
   .home-panel { padding: 30px 30px 20px; }
@@ -969,6 +977,123 @@ ai-tutor-xr-room { display: none !important; }
   .home-talk-button { min-height: 56px; }
   .home-activities-link { min-height: 52px; }
   .home-profile { margin-top: 20px; }
+}
+
+/* ---------- Shared web page (web-panel.js) ----------
+   While a page is open it takes the stage: Xiao Lan moves to a side column
+   with her reply and the talk controls, close enough to look at it with the
+   child. On narrow screens the page sits on top and she stays below it. */
+.voice-links .web-enter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 17px 0 13px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.voice-links .web-enter svg { width: 18px; height: 18px; color: var(--blue-600); }
+.voice-links .web-enter:disabled { opacity: .62; cursor: progress; }
+.voice-links .web-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  max-width: min(440px, 100%);
+  margin: 0;
+  padding: 6px 15px 6px 12px;
+  border-radius: 18px;
+  background: var(--rose-100);
+  box-shadow: var(--rim), var(--lift-1);
+  color: var(--rose-600);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.voice-links .web-note svg { width: 16px; height: 16px; flex: none; }
+@media (max-width: 760px) {
+  /* On phones the chip matches the text link beside it, so both fit one row. */
+  .voice-links .web-enter { padding: 0 14px 0 11px; }
+  .voice-links .web-enter svg { width: 16px; height: 16px; }
+}
+.voice-draft-body .web-draft svg { width: 16px; height: 16px; color: var(--blue-600); }
+.voice-draft-body .web-draft:disabled svg { color: var(--ink-3); }
+/* The draft's web actions lead the row; on a narrow card they take a row of
+   their own above Send, which stays at the end. */
+.voice-draft-web { display: flex; flex-wrap: wrap; gap: 8px; margin-right: auto; }
+
+ai-tutor-web-panel { display: block; }
+.voice-companion.is-browsing {
+  /* Xiao Lan's column, and the width of what sits in it. */
+  --web-side: clamp(340px, 30vw, 440px);
+  --web-col: calc(var(--web-side) - var(--page-gutter) - 16px);
+  /* The panel's height, and the width at which the page fills it exactly
+     (toolbar 58px, view margins 10px and 2 × 10px). */
+  --web-panel-h: calc(100svh - var(--header-h) - 56px - var(--dock-space));
+  --halo-x: calc(100vw - var(--web-side) / 2);
+  align-items: flex-end;
+}
+.voice-companion.is-browsing > ai-tutor-web-panel {
+  position: fixed;
+  z-index: 3;
+  top: calc(var(--header-h) + 54px);
+  right: calc(var(--web-side) + 4px);
+  left: var(--page-gutter);
+  /* As large as the stage allows while the page keeps its shape: limited by
+     height, the panel narrows; limited by width, it gets shorter. */
+  width: min(calc(100% - var(--page-gutter) - var(--web-side) - 4px), calc((var(--web-panel-h) - 68px) * 1.6 + 20px));
+  height: min(var(--web-panel-h), calc((100vw - var(--page-gutter) - var(--web-side) - 24px) / 1.6 + 68px));
+  margin: 0 auto;
+  animation: rise-in .4s var(--ease) both;
+}
+.voice-companion.is-browsing > .home-robot-scene .robot-companion { inset: var(--header-h) 0 0 auto; width: calc(var(--web-side) + 16px); }
+.voice-companion.is-browsing .voice-bubbles {
+  top: auto;
+  right: 0;
+  bottom: 6px;
+  left: auto;
+  width: var(--web-col);
+  max-width: none;
+  max-height: 46%;
+  margin: 0;
+  transform: none;
+}
+/* The reply bubble now hangs below her, so its tail points up at her. */
+.voice-companion.is-browsing .voice-caption::before { top: -6px; left: 40px; }
+.voice-companion.is-browsing .voice-live-caption::before { right: 40px; bottom: -6px; }
+.voice-companion.is-browsing .voice-caption-content { max-height: 24vh; font-size: 16px; }
+.voice-companion.is-browsing > .voice-status { align-self: flex-end; max-width: var(--web-col); }
+.voice-companion.is-browsing > .voice-controls,
+.voice-companion.is-browsing > .voice-draft,
+.voice-companion.is-browsing > .voice-confirm,
+.voice-companion.is-browsing > .recording-review { width: var(--web-col); }
+.voice-companion.is-browsing > .voice-controls .ptt { flex: 1 1 auto; gap: 10px; min-width: 0; padding: 0 18px 0 7px; font-size: 16px; white-space: nowrap; }
+.voice-companion.is-browsing > .voice-controls .ptt svg { width: 42px; height: 42px; padding: 11px; }
+.voice-companion.is-browsing > .voice-controls .stop-button,
+.voice-companion.is-browsing > .voice-controls .look-button { padding: 0 14px; }
+/* The draft opens upward over Xiao Lan rather than pushing her controls off screen. */
+.voice-companion.is-browsing > .voice-draft[open] > .voice-draft-body { max-height: 46vh; overflow: auto; }
+
+@media (max-width: 860px) {
+  .voice-companion.is-browsing {
+    --web-top: calc(var(--header-h) + 50px);
+    --web-h: min(calc((100vw - 44px) / 1.6 + 68px), 56svh);
+    --halo-x: 50%;
+    --halo-y: 78%;
+    align-items: center;
+  }
+  .voice-companion.is-browsing > ai-tutor-web-panel { top: var(--web-top); right: 12px; left: 12px; width: auto; height: var(--web-h); margin: 0; }
+  .voice-companion.is-browsing > .home-robot-scene { margin-top: calc(var(--web-h) + 50px); min-height: 140px; }
+  .voice-companion.is-browsing > .home-robot-scene .robot-companion { inset: calc(var(--web-top) + var(--web-h)) 0 0 0; width: auto; }
+  .voice-companion.is-browsing .voice-bubbles { right: 0; left: 0; width: auto; max-width: 560px; max-height: 70%; margin: 0 auto; }
+  .voice-companion.is-browsing > .voice-status { align-self: center; max-width: 100%; }
+  .voice-companion.is-browsing > .voice-controls { width: min(100%, 440px); }
+  .voice-companion.is-browsing > .voice-draft,
+  .voice-companion.is-browsing > .voice-confirm,
+  .voice-companion.is-browsing > .recording-review { width: min(640px, 100%); }
+}
+@media (max-width: 504px) {
+  /* The page's toolbar takes two rows here (web-panel.js: 480px and narrower). */
+  .voice-companion.is-browsing { --web-h: min(calc((100vw - 44px) / 1.6 + 116px), 56svh); }
 }
 
 @media (prefers-reduced-motion: reduce) {

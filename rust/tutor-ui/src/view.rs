@@ -30,6 +30,7 @@ use crate::{
     tutor_stream::TutorStream,
     tutor_stream_state::{is_stream_turn, StreamKey},
     voice_loop_controls::VoiceLoopControls,
+    web_panel::{self, Phase as WebPhase, WebAction},
     xr_room::{self, Mode as RoomMode, Presence as RoomPresence, RoomState},
 };
 
@@ -108,6 +109,9 @@ pub(crate) fn icon(name: &str) -> Html {
         "headset" => "M5 7h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3.6l-1.7-2.2a2.1 2.1 0 0 0-3.4 0L8.6 17H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M6.6 11.6a1.6 1.6 0 0 1 3.2 0 M14.2 11.6a1.6 1.6 0 0 1 3.2 0",
         "room" => "M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9",
         "swap" => "M4 8h14l-3.5-3.5 M20 16H6l3.5 3.5",
+        "globe" => "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M2 12h20 M12 2a15 15 0 0 1 0 20 M12 2a15 15 0 0 0 0 20",
+        "search" => "M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14z M20 20l-4-4",
+        "type" => "M4 7V5h16v2 M12 5v14 M9 19h6",
         "tail" => "M12 9C9.6 6.3 6.3 5.2 3 5.6c1.2 4 4.2 6.9 7.6 7.5l.6 5.4 M12 9c2.4-2.7 5.7-3.8 9-3.4-1.2 4-4.2 6.9-7.6 7.5l-.6 5.4 M3.5 21c2.8-1.5 5.7-1.5 8.5 0s5.7 1.5 8.5 0",
         _ => {
             "M5 5h14v14H5z M9 9h6v6H9z M2 8h3 M2 16h3 M19 8h3 M19 16h3 M8 2v3 M16 2v3 M8 19v3 M16 19v3"
@@ -450,11 +454,13 @@ impl App {
             html! {<RecordingReview transcript={Option::<String>::None} submission={submission} ui_language={self.ui_language.clone()} enabled={!self.input_disabled()&&self.busy.is_empty()} on_adopt={ctx.link().callback(|(kind,append)|Msg::AdoptRecordingText(kind,append))} on_dismiss={ctx.link().callback(Msg::DismissRecordingText)}/>}
         } else {
             html! {<><div class="voice-controls">{self.render_ptt_button(ctx)}{if self.vision_audio_ready{html!{<button class="secondary look-button play-vision-button" disabled={!self.busy.is_empty()} onclick={click(ctx,Action::PlayVision)}>{icon("volume")}{if en{"Hear the answer"}else{"听回答"}}</button>}}else if can_look{html!{<button class="secondary look-button" disabled={self.input_disabled()||!self.busy.is_empty()||self.recording||self.transcribing} title={if en{format!("Send only the current camera picture to {companion}, once")}else{format!("只把当前这一张画面发给{companion}看一次")}} aria-label={if en{format!("Show this picture to {companion}. Sends one current camera picture.")}else{"看看这个。只发送当前一张摄像头画面。".to_owned()}} onclick={click(ctx,Action::LookAtCamera)}>{icon("camera")}{if en{"Look at this"}else{"看看这个"}}</button>}}else{Html::default()}}<button class="stop-button" disabled={!self.stop_available()} title={t(&self.ui_language,"停止生成和播报")} onclick={click(ctx,Action::Stop)}>{icon("stop")}{t(&self.ui_language,"停止")}</button></div>
-                <details class="voice-draft"><summary>{icon("study")}{draft_label}{icon("chevron")}</summary><div class="voice-draft-body"><textarea ref={self.composer_input.clone()} aria-label={if en{format!("A question or discovery for {companion}")}else{format!("给{companion}的问题或新发现")}} placeholder={if en{"Type a question or idea…"}else{"输入问题或想法…"}} value={self.input.clone()} disabled={self.input_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/><div><button class="primary" disabled={!self.send_available()} onclick={click(ctx,Action::Send)}>{icon("send")}{t(&self.ui_language,"发送")}</button>{if !self.input.is_empty(){html!{<button class="text-button" onclick={ctx.link().callback(|_|Msg::ClearInputDraft)}>{if en{"Clear"}else{"清空"}}</button>}}else{Html::default()}}</div></div></details>
+                <details class="voice-draft"><summary>{icon("study")}{draft_label}{icon("chevron")}</summary><div class="voice-draft-body"><textarea ref={self.composer_input.clone()} aria-label={if en{format!("A question or discovery for {companion}")}else{format!("给{companion}的问题或新发现")}} placeholder={if en{"Type a question or idea…"}else{"输入问题或想法…"}} value={self.input.clone()} disabled={self.input_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/><div>{self.render_web_draft_actions(ctx,en)}<button class="primary" disabled={!self.send_available()} onclick={click(ctx,Action::Send)}>{icon("send")}{t(&self.ui_language,"发送")}</button>{if !self.input.is_empty(){html!{<button class="text-button" onclick={ctx.link().callback(|_|Msg::ClearInputDraft)}>{if en{"Clear"}else{"清空"}}</button>}}else{Html::default()}}</div></div></details>
             </>}
         };
-        html! {<section class="voice-companion" aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
-            <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a>{self.render_xr_entry(en)}</div>
+        let browsing = self.web_page_shown();
+        html! {<section class={classes!("voice-companion",browsing.then_some("is-browsing"))} aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
+            <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a>{self.render_web_entry(ctx,en)}{self.render_xr_entry(en)}</div>
+            {if browsing{html!{<ai-tutor-web-panel lang={if en{"en"}else{"zh"}} state={self.data["shared_browser"].to_string()} busy={self.web_busy.unwrap_or("")} error={self.web_error.clone()}/>}}else{Html::default()}}
             <div class="home-robot-scene voice-robot-scene has-room">{crate::home::ocean_scene()}<RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating} framing="bust"/>
                 // Speech bubbles stay over the scene: the reply is readable while
                 // the companion speaks, and the child's words appear as they talk,
@@ -516,6 +522,8 @@ impl App {
         let review = [ReviewKind::Transcript, ReviewKind::Submission]
             .into_iter()
             .find_map(|kind| self.recording_draft.review(kind).map(|text| (kind, text)));
+        let web = &self.data["shared_browser"];
+        let web_ready = WebPhase::of(web) == WebPhase::Ready;
         RoomState {
             mood: if self.recording {
                 "listening"
@@ -536,8 +544,55 @@ impl App {
             can_review: !self.input_disabled() && self.busy.is_empty(),
             can_stop: self.stop_available(),
             error: &self.error,
+            web: web_panel::available(web),
+            web_ready,
+            can_web_search: self.web_busy.is_none() && web_panel::can_search(&self.input),
+            can_web_fill: self.web_busy.is_none() && web_ready && web_panel::can_fill(&self.input),
         }
         .to_json()
+    }
+
+    /// Whether the voice page shows the shared web page: while one is open,
+    /// starting or failed, and from the click that opens it.
+    fn web_page_shown(&self) -> bool {
+        WebPhase::of(&self.data["shared_browser"]) != WebPhase::Off || self.web_busy == Some("open")
+    }
+
+    /// The way into the shared web page, where this computer has a browser
+    /// for it; and why the last attempt failed, while no page shows.
+    fn render_web_entry(&self, ctx: &Context<Self>, en: bool) -> Html {
+        if self.web_page_shown() {
+            return Html::default();
+        }
+        let web = &self.data["shared_browser"];
+        let entry = if web_panel::available(web) {
+            html! {<button type="button" class="web-enter" disabled={self.web_busy.is_some()} title={if en{"Open a web page that you and Xiao Lan look at together"}else{"打开一个网页，和小澜一起看"}} onclick={ctx.link().callback(|_|Msg::Web(WebAction::Open(None)))}>{icon("globe")}<span>{if en{"Browse together"}else{"一起看网页"}}</span></button>}
+        } else {
+            Html::default()
+        };
+        let error = if self.web_error.is_empty() {
+            Html::default()
+        } else {
+            html! {<span class="web-note is-error" role="alert">{icon("globe")}<span>{self.web_error.clone()}</span></span>}
+        };
+        html! {<>{entry}{error}</>}
+    }
+
+    /// The text draft can be searched on the web, or typed into the shared
+    /// page while one is ready. Either way the draft stays in the box.
+    fn render_web_draft_actions(&self, ctx: &Context<Self>, en: bool) -> Html {
+        let web = &self.data["shared_browser"];
+        if !web_panel::available(web) || self.input.trim().is_empty() {
+            return Html::default();
+        }
+        let busy = self.web_busy.is_some();
+        let search = html! {<button type="button" class="secondary web-draft" disabled={busy||!web_panel::can_search(&self.input)} title={if en{"Open a web search for this text on the shared page"}else{"在一起看的网页里搜索这段文字"}} onclick={ctx.link().callback(|_|Msg::Web(WebAction::SearchDraft))}>{icon("search")}{if en{"Search the web"}else{"在网页里搜"}}</button>};
+        let fill = if WebPhase::of(web) == WebPhase::Ready {
+            html! {<button type="button" class="secondary web-draft" disabled={busy||!web_panel::can_fill(&self.input)} title={if en{"Type this text where the page's cursor is (up to 500 characters)"}else{"把这段文字填进网页里光标所在的地方（最多 500 字）"}} onclick={ctx.link().callback(|_|Msg::Web(WebAction::FillDraft))}>{icon("type")}{if en{"Type into page"}else{"填进网页"}}</button>}
+        } else {
+            Html::default()
+        };
+        html! {<span class="voice-draft-web">{search}{fill}</span>}
     }
 
     /// Buttons that open the headset room, shown only where WebXR can start.

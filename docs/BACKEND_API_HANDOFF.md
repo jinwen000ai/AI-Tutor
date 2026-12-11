@@ -68,6 +68,13 @@
 | `POST .../memory-review/candidates/{candidate}` | `{"decision":"retain"}` 或 `{"decision":"skip"}`，以实际允许值为准；候选不能绕过来源与类别门禁 |
 | `POST /api/local-memory/retry`、`POST /api/local-memory/stop` | 空 JSON `{}`；显式重试或停止可选的本地 BGE 检索 |
 | `GET /api/events`（WebSocket） | 接收状态变更通知；收到通知后重新读取对应权威状态，不把通知当作业务提交回执 |
+| `GET /api/browser` | 一起看网页的状态：`state`（`off`/`starting`/`ready`/`error`）、`available`（找到 Edge 或 Chrome）、网址、标题、能否后退/前进、提示和 `companion_reads_page`；不会启动浏览器 |
+| `POST /api/browser/open` | `{"input":"网址或搜索词"}`，或 `{}` 打开首页；只能由孩子的明确操作触发。本机或局域网地址返回 400，且不会启动浏览器 |
+| `POST /api/browser/history` | `{"action":"back"}`，可为 `back`、`forward`、`reload`、`stop` |
+| `POST /api/browser/text` | `{"text":"..."}`，填入网页当前光标处；最多 500 字，除换行和制表符外不能含控制字符 |
+| `POST /api/browser/key` | `{"key":"Enter"}`；只接受 Enter、Backspace、Tab、Escape、Delete、方向键、PageUp/PageDown、Home、End |
+| `POST /api/browser/close` | `{}`；结束浏览器进程并删除 `runtime/shared-browser/` 下本次的临时配置 |
+| `GET /api/browser/stream`（WebSocket） | 最新画面流：二进制包为 4 字节大端元数据长度、元数据 JSON 与 JPEG；客户端解码后回 `{"type":"ack","delivery_id":…,"frame_id":…}`，同一时间只有一帧在途。客户端只能发确认、指针（0–1 的比例坐标）、滚轮、白名单按键和文字；最多 4 个同时观看 |
 
 设备、录音、语音轮换和 PTZ 沿用 `docs/CLI.md` 中的约束。它们不是普通页面初始化动作，不得自动开启。特别是 PTZ 继续保持 `off`，不要自行构造启用请求。
 
@@ -94,6 +101,7 @@
 - `prompt_write_attempted/completed`：本地管道写入状态，不是远端接受或开始生成的回执。
 - `process_reaped`、`owned_directory_removed`、`stderr_drained`：本地清理证据；`null` 表示尚未取得，不等于成功。
 - `local_memory`：`phase`、当前档案 `coverage`、回退原因和清理状态。未完成时仍可使用词面检索，不应阻止普通对话。
+- `shared_browser`：与 `GET /api/browser` 相同的一起看网页状态。网页打开期间，每轮对话的上下文带 `shared_page`（标题、网址、简介、选中文字和屏幕文字，有长度上限并注明是外部资料）；它不属于界面诊断。
 
 原始提示词、远程错误正文、思考文本、凭证、系统路径和模型上下文不应进入界面诊断展示或日志。
 

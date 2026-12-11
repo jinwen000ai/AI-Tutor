@@ -20,6 +20,7 @@ pub mod ptz;
 pub mod ptz_follow;
 pub mod server;
 pub mod settling;
+pub mod shared_browser;
 pub mod store;
 pub mod tutor;
 mod video_stream;
