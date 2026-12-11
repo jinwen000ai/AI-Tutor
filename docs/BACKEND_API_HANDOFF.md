@@ -75,6 +75,8 @@
 | `POST /api/browser/key` | `{"key":"Enter"}`；只接受 Enter、Backspace、Tab、Escape、Delete、方向键、PageUp/PageDown、Home、End |
 | `POST /api/browser/close` | `{}`；结束浏览器进程并删除 `runtime/shared-browser/` 下本次的临时配置 |
 | `GET /api/browser/stream`（WebSocket） | 最新画面流：二进制包为 4 字节大端元数据长度、元数据 JSON 与 JPEG；客户端解码后回 `{"type":"ack","delivery_id":…,"frame_id":…}`，同一时间只有一帧在途。客户端只能发确认、指针（0–1 的比例坐标）、滚轮、白名单按键和文字；最多 4 个同时观看 |
+| `GET /api/audio/headset`（WebSocket） | 头显声音：同一时间只连一个页面，新页面接管时旧连接以 1000 关闭。服务先发 `{"type":"hello","protocol_version":1,"link":"连接编号","mic_rate":16000,"speech_rate":24000,"max_mic_samples":4096}`。页面发 `{"type":"speaker","enabled":true}` 表示要在头显播放；按住说话期间发二进制 `[8 字节大端录音代次][16 kHz 16 位小端单声道]`（每包最多 4096 个样本，其他代次的声音被丢弃），松开后发 `{"type":"mic-end","generation":代次}`。播报依次为 `{"type":"speech-start","playback":n,"rate":24000}`、二进制 `[4 字节大端 playback][24 kHz 16 位小端]`、`{"type":"speech-end","playback":n,"frames":总帧数}`，被打断时为 `{"type":"speech-stop","playback":n}`；页面按实际播放回报 `{"type":"played","playback":n,"frames":已播帧数}`，播完回报同样字段的 `ended`。消息格式错误或每秒超过 400 条时以 1008 关闭 |
+| `POST /api/audio/record/start`（头显麦克风） | 在通常的 `session_id`、`expected_generation` 外加 `{"input":"headset","headset_link":"hello 中的 link"}`；只支持按住说话（`endpoint_mode` 为 `manual`），不能同时带 `device_id`、`device_key` 或 `voice_loop`；头显未连接或连接编号已过期时返回业务错误，不会改用电脑麦克风。停止录音时最多等 1.5 秒收齐头显的剩余声音和结束标记；录音期间头显断开，这次录音失败而不是变成静音 |
 
 设备、录音、语音轮换和 PTZ 沿用 `docs/CLI.md` 中的约束。它们不是普通页面初始化动作，不得自动开启。特别是 PTZ 继续保持 `off`，不要自行构造启用请求。
 
@@ -102,6 +104,7 @@
 - `process_reaped`、`owned_directory_removed`、`stderr_drained`：本地清理证据；`null` 表示尚未取得，不等于成功。
 - `local_memory`：`phase`、当前档案 `coverage`、回退原因和清理状态。未完成时仍可使用词面检索，不应阻止普通对话。
 - `shared_browser`：与 `GET /api/browser` 相同的一起看网页状态。网页打开期间，每轮对话的上下文带 `shared_page`（标题、网址、简介、选中文字和屏幕文字，有长度上限并注明是外部资料）；它不属于界面诊断。
+- `audio.headset`：头显声音的 `connected`、`speaker`（头显要播放）、`microphone`（正在收某次录音）与 `playing`；`audio.speech_route` 为 `headset` 或 `computer`，表示当前这句播报的去向。头显没有及时开始播放而改由电脑播放时，`audio.tts_fallback_reason` 说明原因。
 
 原始提示词、远程错误正文、思考文本、凭证、系统路径和模型上下文不应进入界面诊断展示或日志。
 

@@ -35,6 +35,7 @@ async fn configure_public_api_installs_through_a_fake_owner_without_a_speak_comm
         input_devices: Arc::new(input_devices::InputDevices::new()),
         render_reference: render_reference::RenderReference::new(false),
         barge_in_enabled: false,
+        headset: Arc::default(),
     };
     let expected = client.clone();
     let owner = std::thread::spawn(move || {

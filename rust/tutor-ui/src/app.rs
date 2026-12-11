@@ -5,6 +5,7 @@ use crate::{
         Call, ContinueResult,
     },
     comparison_state::{ComparisonGuard, ComparisonOwner},
+    headset_audio::{self, Change as HeadsetChange, Headset, HeadsetState},
     i18n::t,
     model::{
         list, recoverable_input, retry_unshown_turns, text, AudioTicket, ChatViewport, IntentGuard,
@@ -98,6 +99,7 @@ pub enum Msg {
     XrSupport(xr_room::Support),
     XrPresence(PresenceChange),
     XrAction(RoomAction),
+    Headset(HeadsetState),
     Web(WebAction),
     WebDone(u64, ApiResult),
     CloseSegmentSpeech,
@@ -252,6 +254,9 @@ pub struct App {
     pub xr_presence: xr_room::Presence,
     pub xr_error: String,
     _xr_events: Option<RoomEvents>,
+    /// Headset sound on headset browsers, and the recording that owns the
+    /// headset microphone (headset_audio.rs).
+    pub headset: Headset,
     /// The shared web page's request in flight, by the name the page
     /// element shows as busy, and the last error it returned.
     pub web_busy: Option<&'static str>,
@@ -333,6 +338,8 @@ impl App {
             && self.loop_heartbeat_pending.is_none()
             && self.chat_viewport.stream_following()
             && !hidden()
+            // The loop listens on the computer's microphone.
+            && !self.headset.state.enabled
     }
 
     fn observe_barge_in_adoption(
@@ -745,6 +752,7 @@ impl App {
         self.record_timer = None;
         self.record_ticket = None;
         self.recording_draft.cancel_recording();
+        self.headset.cancel();
     }
     fn launch(
         &mut self,
@@ -1459,6 +1467,7 @@ impl Component for App {
                 ctx.link().callback(Msg::XrAction),
                 ctx.link().callback(Msg::XrPresence),
             ),
+            headset: Headset::new(ctx.link().callback(Msg::Headset)),
             web_busy: None,
             web_error: String::new(),
             web_seq: 0,
@@ -1982,6 +1991,19 @@ impl Component for App {
             Msg::XrSupport(support) => {
                 self.xr_support = support;
             }
+            Msg::Headset(state) => match self.headset.observe(state, self.recording) {
+                HeadsetChange::TurnedOn => self.pause_voice_loop(ctx, "user"),
+                HeadsetChange::Lost => {
+                    let binding = self.recording_draft.active_binding();
+                    self.guard.borrow_mut().invalidate();
+                    self.clear_recording();
+                    if let Some(binding) = binding {
+                        Self::discard_bound_recording(binding);
+                    }
+                    self.error = t(&self.ui_language, headset_audio::LOST).to_owned();
+                }
+                HeadsetChange::Other => {}
+            },
             Msg::XrPresence(change) => {
                 self.xr_presence = change.presence;
                 if change.presence == xr_room::Presence::Starting {
@@ -2533,6 +2555,22 @@ impl Component for App {
                 } else {
                     None
                 };
+                // With headset sound on, a press records from the headset or
+                // explains why it cannot yet; it never falls back to the
+                // computer's microphone.
+                let headset_link = if !automatic && self.headset.state.records() {
+                    match self.headset.link() {
+                        Ok(link) => Some(link),
+                        Err(code) => {
+                            self.error =
+                                t(&self.ui_language, headset_audio::error_text(code)).to_owned();
+                            return true;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let language = self.ui_language.clone();
                 self.guard.borrow_mut().invalidate();
                 let ticket = self.guard.borrow().capture();
                 if !self.recording_draft.begin(ticket.clone(), &self.input) {
@@ -2548,17 +2586,30 @@ impl Component for App {
                 self.record_start_pending = true;
                 self.release_pending = false;
                 self.error.clear();
+                // The headset microphone opens inside the press; what it hears
+                // waits on the page until the recording starts.
+                let armed = headset_link
+                    .as_ref()
+                    .map(|_| self.headset.arm(&ticket));
                 let guard = self.guard.clone();
                 let microphone = self.microphone_id.parse::<u32>().ok();
                 let expected_generation = self.expected_generation();
                 ctx.link().send_future(async move {
                     let result = async {
                         if !automatic { api("/api/audio/playback/stop", "POST", Some(json!({}))).await?; }
+                        if let Some(armed) = armed {
+                            headset_audio::listening(armed).await.map_err(|code| {
+                                t(&language, headset_audio::error_text(&code)).to_owned()
+                            })?;
+                        }
                         if !guard.borrow().valid(&ticket) {
                             return Err(String::new());
                         }
                         let mut payload = automatic_payload.unwrap_or_else(|| json!({"session_id":ticket.session_id,"expected_generation":expected_generation}));
-                        if let Some(id) = microphone.filter(|_| !automatic) {
+                        if let Some(link) = headset_link {
+                            payload["input"] = json!("headset");
+                            payload["headset_link"] = json!(link);
+                        } else if let Some(id) = microphone.filter(|_| !automatic) {
                             payload["device_id"] = json!(id);
                         }
                         api("/api/audio/record/start", "POST", Some(payload)).await
@@ -2581,6 +2632,9 @@ impl Component for App {
                         if let Some(binding) = RecordingTicket::parse(&value) {
                             Self::discard_bound_recording(binding);
                         }
+                    }
+                    if self.headset.owns(&ticket) {
+                        self.headset.cancel();
                     }
                     if self.recording_draft.is_start(&ticket) {
                         self.clear_recording();
@@ -2617,6 +2671,14 @@ impl Component for App {
                             Self::discard_bound_recording(binding);
                             self.clear_recording();
                             self.pause_voice_loop(ctx, "start_failed");
+                            return true;
+                        }
+                        if self.headset.owns(&ticket)
+                            && !self.headset.attach(&ticket, binding.recording_generation)
+                        {
+                            Self::discard_bound_recording(binding);
+                            self.clear_recording();
+                            self.error = t(&self.ui_language, headset_audio::LOST).to_owned();
                             return true;
                         }
                         self.recording = true;
@@ -2680,10 +2742,16 @@ impl Component for App {
                     self.clear_recording();
                     return true;
                 }
+                let headset = self.headset.release(&ticket);
                 self.recording = false;
                 self.transcribing = true;
                 self.record_timer = None;
                 ctx.link().send_future(async move {
+                    if headset {
+                        // The rest of what the headset heard, and its end
+                        // marker, go out before the stop.
+                        headset_audio::finish(binding.recording_generation).await;
+                    }
                     let payload = binding.payload();
                     Msg::Transcript(
                         ticket,

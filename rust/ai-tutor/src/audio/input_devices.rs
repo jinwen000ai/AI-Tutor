@@ -19,12 +19,14 @@ pub(crate) struct InputBinding {
 pub(crate) enum InputSelection {
     Legacy(Option<usize>),
     Bound(InputBinding),
+    /// The connected headset page's microphone, by its link id.
+    Headset(String),
 }
 impl InputSelection {
     pub(crate) fn binding(&self) -> Option<&InputBinding> {
         match self {
             Self::Bound(binding) => Some(binding),
-            Self::Legacy(_) => None,
+            Self::Legacy(_) | Self::Headset(_) => None,
         }
     }
 }

@@ -239,7 +239,7 @@ fn room_api() -> Option<JsValue> {
     api.is_object().then_some(api)
 }
 
-fn call(target: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
+pub(crate) fn call(target: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
     let function = js_sys::Reflect::get(target, &JsValue::from_str(name))
         .ok()?
         .dyn_into::<js_sys::Function>()
@@ -248,14 +248,14 @@ fn call(target: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
     js_sys::Reflect::apply(&function, target, &args).ok()
 }
 
-fn flag(value: &JsValue, name: &str) -> bool {
+pub(crate) fn flag(value: &JsValue, name: &str) -> bool {
     js_sys::Reflect::get(value, &JsValue::from_str(name))
         .ok()
         .and_then(|value| value.as_bool())
         .unwrap_or(false)
 }
 
-fn string(value: &JsValue, name: &str) -> String {
+pub(crate) fn string(value: &JsValue, name: &str) -> String {
     js_sys::Reflect::get(value, &JsValue::from_str(name))
         .ok()
         .and_then(|value| value.as_string())

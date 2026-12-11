@@ -176,6 +176,8 @@ impl Workstation {
                 "expected_input_topology_revision",
                 "endpoint_mode",
                 "voice_loop",
+                "input",
+                "headset_link",
             ],
         )?;
         let sid = text(data, "session_id", 1, 80)?;
@@ -195,12 +197,38 @@ impl Workstation {
                     .ok_or_else(|| anyhow!("录音设备编号无效"))
             })
             .transpose()?;
+        let headset = match data.get("input").map(|value| value.as_str()) {
+            None => None,
+            Some(Some("headset")) => Some(text(data, "headset_link", 8, 64)?.to_owned()),
+            Some(_) => bail!("录音输入无效"),
+        };
+        ensure!(
+            headset.is_some() || data.get("headset_link").is_none(),
+            "头显连接只能用于头显麦克风"
+        );
         let selection = match (
+            headset,
             data.get("device_key"),
             data.get("expected_input_topology_revision"),
         ) {
-            (None, None) => crate::audio::InputSelection::Legacy(device),
-            (Some(_), Some(revision)) => {
+            // The headset page's own microphone: push-to-talk only, never a
+            // computer device and never the hands-free voice loop.
+            (Some(link), ..) => {
+                ensure!(
+                    device.is_none()
+                        && data.get("device_key").is_none()
+                        && data.get("expected_input_topology_revision").is_none(),
+                    "头显麦克风不能同时指定电脑的录音设备"
+                );
+                ensure!(loop_tag.is_none(), "语音轮换暂不支持头显麦克风");
+                ensure!(
+                    mode == crate::audio::EndpointMode::Manual,
+                    "头显麦克风只支持按住说话"
+                );
+                crate::audio::InputSelection::Headset(link)
+            }
+            (None, None, None) => crate::audio::InputSelection::Legacy(device),
+            (None, Some(_), Some(revision)) => {
                 ensure!(device.is_none(), "稳定设备绑定不能混用旧设备编号");
                 let key = text(data, "device_key", 1, 96)?;
                 ensure!(key.is_ascii(), "麦克风设备标识无效");

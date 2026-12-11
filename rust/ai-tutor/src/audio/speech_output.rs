@@ -1,7 +1,9 @@
 //! One speech owner serializes SAPI and CPAL; network tasks never own devices.
 use super::{
+    headset::{HeadsetAudio, HeadsetOutput},
     pcm_output::{PcmOutput, PcmStats},
-    streaming_tts::{SynthesisOutcome, TtsClient},
+    sapi_render,
+    streaming_tts::{SAMPLE_RATE as SPEECH_RATE, SynthesisOutcome, TtsClient},
     *,
 };
 #[cfg(windows)]
@@ -56,14 +58,7 @@ impl Sapi {
         closing: &AtomicBool,
     ) -> Result<bool> {
         unsafe {
-            let choices = voice_tokens(Some(if request.language.starts_with("zh") {
-                "Language=804"
-            } else {
-                "Language=409"
-            }))?;
-            let selected = choices
-                .Item(0)
-                .map_err(|_| anyhow!("指定语言的本地声音尚未安装"))?;
+            let selected = language_voice(&request.language)?;
             self.voice.SetVoice(&selected)?;
             self.voice.SetRate(request.rate)?;
             let wide: Vec<u16> = request
@@ -98,6 +93,24 @@ impl Sapi {
                 .Speak(PCWSTR::null(), SPF_PURGEBEFORESPEAK.0 as u32, None)?;
         }
         Ok(())
+    }
+    /// The same voice and rate, spoken into memory for the headset page.
+    fn render(&self, request: &SpeechRequest) -> Result<sapi_render::Render> {
+        let selected = unsafe { language_voice(&request.language)? };
+        sapi_render::Render::start(&selected, request.rate, &request.text, SPEECH_RATE)
+    }
+}
+#[cfg(windows)]
+unsafe fn language_voice(language: &str) -> Result<ISpObjectToken> {
+    unsafe {
+        let choices = voice_tokens(Some(if language.starts_with("zh") {
+            "Language=804"
+        } else {
+            "Language=409"
+        }))?;
+        choices
+            .Item(0)
+            .map_err(|_| anyhow!("指定语言的本地声音尚未安装"))
     }
 }
 #[cfg(windows)]
@@ -135,6 +148,9 @@ impl Sapi {
     fn stop(&self) -> Result<()> {
         match *self {}
     }
+    fn render(&self, _: &SpeechRequest) -> Result<sapi_render::Render> {
+        match *self {}
+    }
 }
 
 struct AbortTask(tokio::task::JoinHandle<()>);
@@ -143,20 +159,63 @@ impl Drop for AbortTask {
         self.0.abort();
     }
 }
+/// Where PCM speech plays: this computer's output device or the headset page.
+enum Sink {
+    Device(PcmOutput),
+    Headset(HeadsetOutput),
+}
+impl Sink {
+    fn push(&mut self, packet: &[i16]) -> Result<bool> {
+        match self {
+            Self::Device(output) => output.push(packet),
+            Self::Headset(output) => output.push(packet),
+        }
+    }
+    fn finish_input(&mut self) {
+        match self {
+            Self::Device(output) => output.finish_input(),
+            Self::Headset(output) => output.finish_input(),
+        }
+    }
+    fn failure(&mut self) -> Option<&'static str> {
+        match self {
+            Self::Device(output) => output.failed().then_some("PCM播放设备发生错误"),
+            Self::Headset(output) => output.failure(),
+        }
+    }
+    fn drained(&mut self) -> bool {
+        match self {
+            Self::Device(output) => output.drained(),
+            Self::Headset(output) => output.drained(),
+        }
+    }
+    fn stats(&mut self) -> PcmStats {
+        match self {
+            Self::Device(output) => output.stats(),
+            Self::Headset(output) => output.stats(),
+        }
+    }
+    fn stop(&mut self) -> PcmStats {
+        match self {
+            Self::Device(output) => output.stop(),
+            Self::Headset(output) => output.stop(),
+        }
+    }
+}
 struct PcmActive {
     engine_kind: &'static str,
-    output: PcmOutput,
+    output: Sink,
     packets: tokio::sync::mpsc::Receiver<Vec<i16>>,
     completion: oneshot::Receiver<std::result::Result<SynthesisOutcome, String>>,
-    _task: AbortTask,
+    _task: Option<AbortTask>,
     pending: Option<Vec<i16>>,
     provider_metrics: Option<Value>,
     input_closed: bool,
 }
 impl PcmActive {
     fn pump(&mut self) -> Result<()> {
-        if self.output.failed() {
-            bail!("PCM播放设备发生错误")
+        if let Some(error) = self.output.failure() {
+            bail!(error)
         }
         if self.provider_metrics.is_none() {
             match self.completion.try_recv() {
@@ -194,6 +253,8 @@ impl PcmActive {
 enum Engine {
     Sapi,
     Pcm(PcmActive),
+    /// SAPI speaking into memory before the headset plays it.
+    Rendering(sapi_render::Render),
 }
 struct Active {
     request: SpeechRequest,
@@ -255,6 +316,10 @@ fn finish_active(
                     sapi.stop()?;
                 }
             }
+            ("sapi", PcmStats::default())
+        }
+        Engine::Rendering(render) => {
+            render.cancel();
             ("sapi", PcmStats::default())
         }
     };
@@ -370,7 +435,103 @@ fn start_sapi(
         }
     }
 }
+/// Most audio one rendered sentence may hold: the owner's own time bound.
+const MAX_RENDER_SAMPLES: usize = SPEECH_RATE as usize * 90;
+const RENDER_PACKET: usize = 960;
+/// SAPI for one sentence: into memory for a headset page that wants speech,
+/// otherwise to this computer's default output device.
+#[allow(clippy::too_many_arguments)]
+fn start_fallback(
+    request: SpeechRequest,
+    sapi: Option<&Sapi>,
+    info: &Arc<Mutex<Value>>,
+    generation: &AtomicU64,
+    closing: &AtomicBool,
+    headset: &HeadsetAudio,
+    allow_headset: bool,
+) -> Option<Active> {
+    if allow_headset
+        && headset.speaker_ready()
+        && let Some(voice) = sapi
+    {
+        if request.expected != generation.load(Ordering::SeqCst) || closing.load(Ordering::SeqCst) {
+            finish_request(
+                request,
+                SpeechEnd::Interrupted,
+                "none",
+                PcmStats::default(),
+                Some("stale_before_sapi_start".into()),
+            );
+            patch(info, "state", json!("idle"));
+            return None;
+        }
+        match voice.render(&request) {
+            Ok(render) => {
+                patch(info, "tts_provider", json!("Windows SAPI / headset page"));
+                patch(info, "speech_route", json!("headset"));
+                patch(info, "state", json!("synthesizing"));
+                return Some(Active {
+                    request,
+                    engine: Engine::Rendering(render),
+                    began: Instant::now(),
+                });
+            }
+            Err(error) => patch(info, "tts_fallback_reason", json!(error.to_string())),
+        }
+    }
+    patch(info, "speech_route", json!("computer"));
+    start_sapi(request, sapi, info, generation, closing)
+}
+/// SAPI finished speaking into memory: the headset plays it, or this computer
+/// does if the headset went away meanwhile. Nothing has been heard yet.
+#[allow(clippy::too_many_arguments)]
+fn play_rendered(
+    request: SpeechRequest,
+    render: sapi_render::Render,
+    began: Instant,
+    headset: &Arc<HeadsetAudio>,
+    sapi: Option<&Sapi>,
+    info: &Arc<Mutex<Value>>,
+    generation: &AtomicU64,
+    closing: &AtomicBool,
+) -> Option<Active> {
+    let rendered = render.samples(MAX_RENDER_SAMPLES);
+    let output = rendered
+        .as_ref()
+        .ok()
+        .and_then(|_| headset.open_output());
+    let (Ok(samples), Some(output)) = (rendered, output) else {
+        patch(info, "tts_fallback_reason", json!("headset_render_unavailable"));
+        patch(info, "speech_route", json!("computer"));
+        return start_sapi(request, sapi, info, generation, closing);
+    };
+    let (send, packets) =
+        tokio::sync::mpsc::channel(samples.len().div_ceil(RENDER_PACKET).max(1));
+    for packet in samples.chunks(RENDER_PACKET) {
+        let _ = send.try_send(packet.to_vec());
+    }
+    drop(send);
+    let (done, completion) = oneshot::channel();
+    let _ = done.send(Ok(SynthesisOutcome::Completed(json!({
+        "provider":"Windows SAPI","sample_rate":SPEECH_RATE,"samples":samples.len()
+    }))));
+    Some(Active {
+        request,
+        engine: Engine::Pcm(PcmActive {
+            engine_kind: "sapi",
+            output: Sink::Headset(output),
+            packets,
+            completion,
+            _task: None,
+            pending: None,
+            provider_metrics: None,
+            input_closed: false,
+        }),
+        began,
+    })
+}
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     root: PathBuf,
     runtime: Option<tokio::runtime::Handle>,
@@ -380,6 +541,7 @@ pub(super) fn run(
     closing: Arc<AtomicBool>,
     defer_initial_tts: bool,
     reference: Option<Arc<render_reference::RenderReference>>,
+    headset: Arc<HeadsetAudio>,
 ) -> Result<()> {
     // Missing SAPI/voices must not prevent an explicitly configured PCM backend.
     let sapi = Sapi::new(&info).ok();
@@ -426,10 +588,15 @@ pub(super) fn run(
         }
         let mut failed = None;
         let mut completed = false;
+        let mut rendered = false;
         if let Some(current) = active.as_mut() {
             match &mut current.engine {
                 Engine::Sapi => match sapi.as_ref().unwrap().done() {
                     Ok(done) => completed = done,
+                    Err(error) => failed = Some(error.to_string()),
+                },
+                Engine::Rendering(render) => match render.done() {
+                    Ok(done) => rendered = done,
                     Err(error) => failed = Some(error.to_string()),
                 },
                 Engine::Pcm(pcm) => {
@@ -456,6 +623,9 @@ pub(super) fn run(
             let old = active.take().unwrap();
             match old.engine {
                 Engine::Pcm(mut pcm) => {
+                    // A headset that failed is not asked again for this sentence.
+                    let headset_failed =
+                        matches!(pcm.output, Sink::Headset(_)) && pcm.output.failure().is_some();
                     // Stop/join first. Checking zero before quiescing would race
                     // the callback and could replay already submitted audio.
                     let stats = pcm.output.stop();
@@ -472,8 +642,15 @@ pub(super) fn run(
                         if let Some(reference) = &reference {
                             reference.mark_unavailable();
                         }
-                        active =
-                            start_sapi(old.request, sapi.as_ref(), &info, &generation, &closing);
+                        active = start_fallback(
+                            old.request,
+                            sapi.as_ref(),
+                            &info,
+                            &generation,
+                            &closing,
+                            &headset,
+                            !headset_failed,
+                        );
                     } else {
                         let mut request = old.request;
                         if stats.callback_submitted_frames > 0 {
@@ -501,6 +678,27 @@ pub(super) fn run(
                     sapi.as_ref(),
                     &info,
                 )?,
+                Engine::Rendering(render) => {
+                    // Nothing was heard: this computer speaks the sentence.
+                    render.cancel();
+                    patch(&info, "tts_fallback_reason", json!(error));
+                    patch(&info, "speech_route", json!("computer"));
+                    active = start_sapi(old.request, sapi.as_ref(), &info, &generation, &closing);
+                }
+            }
+        } else if rendered {
+            let old = active.take().unwrap();
+            if let Engine::Rendering(render) = old.engine {
+                active = play_rendered(
+                    old.request,
+                    render,
+                    old.began,
+                    &headset,
+                    sapi.as_ref(),
+                    &info,
+                    &generation,
+                    &closing,
+                );
             }
         } else if completed {
             let done = active.take().unwrap();
@@ -541,13 +739,29 @@ pub(super) fn run(
                 }
                 if request.rate == 0 && request.text.chars().count() <= 320 {
                     if let (Some(client), Some(runtime)) = (&client, &runtime) {
-                        match PcmOutput::open(
-                            generation.clone(),
-                            request.expected,
-                            closing.clone(),
-                            reference.clone(),
-                        ) {
+                        // A headset page that wants speech takes it; the
+                        // computer's output device is then never opened.
+                        let output = match headset.open_output() {
+                            Some(output) => Ok(Sink::Headset(output)),
+                            None => PcmOutput::open(
+                                generation.clone(),
+                                request.expected,
+                                closing.clone(),
+                                reference.clone(),
+                            )
+                            .map(Sink::Device),
+                        };
+                        match output {
                             Ok(output) => {
+                                let route = match output {
+                                    Sink::Headset(_) => "headset",
+                                    Sink::Device(_) => "computer",
+                                };
+                                if route == "headset"
+                                    && let Some(reference) = &reference
+                                {
+                                    reference.mark_unavailable();
+                                }
                                 let (send, packets) = tokio::sync::mpsc::channel(6);
                                 let (done, completion) = oneshot::channel();
                                 let client = client.clone();
@@ -569,8 +783,13 @@ pub(super) fn run(
                                 patch(
                                     &info,
                                     "tts_provider",
-                                    json!(format!("{provider_name} / Rust CPAL")),
+                                    json!(if route == "headset" {
+                                        format!("{provider_name} / headset page")
+                                    } else {
+                                        format!("{provider_name} / Rust CPAL")
+                                    }),
                                 );
+                                patch(&info, "speech_route", json!(route));
                                 patch(&info, "tts_fallback_reason", Value::Null);
                                 patch(&info, "state", json!("synthesizing"));
                                 active = Some(Active {
@@ -580,7 +799,7 @@ pub(super) fn run(
                                         output,
                                         packets,
                                         completion,
-                                        _task: AbortTask(task),
+                                        _task: Some(AbortTask(task)),
                                         pending: None,
                                         provider_metrics: None,
                                         input_closed: false,
@@ -612,7 +831,15 @@ pub(super) fn run(
                     if let Some(reference) = &reference {
                         reference.mark_unavailable();
                     }
-                    active = start_sapi(request, sapi.as_ref(), &info, &generation, &closing)
+                    active = start_fallback(
+                        request,
+                        sapi.as_ref(),
+                        &info,
+                        &generation,
+                        &closing,
+                        &headset,
+                        true,
+                    )
                 } else {
                     finish_request(
                         request,
@@ -697,6 +924,7 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
             true,
             None,
+            Arc::default(),
         )
         .unwrap();
         assert!(outcome.blocking_recv().unwrap().is_err());

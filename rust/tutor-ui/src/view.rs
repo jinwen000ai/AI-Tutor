@@ -7,6 +7,7 @@ use crate::{
     conversation_history::ConversationHistory,
     evidence_labels::source_label,
     experiment_comparison::ExperimentComparison,
+    headset_audio,
     help_preference::HelpPreference,
     historical_comparisons::HistoricalComparisons,
     home::{ActivityGallery, RobotHome},
@@ -458,7 +459,7 @@ impl App {
         };
         let browsing = self.web_page_shown();
         html! {<section class={classes!("voice-companion",browsing.then_some("is-browsing"))} aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
-            <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a>{self.render_web_entry(ctx,en)}{self.render_xr_entry(en)}</div>
+            <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a>{self.render_web_entry(ctx,en)}{self.render_xr_entry(en)}{self.render_headset_sound(en)}</div>
             {if browsing{html!{<ai-tutor-web-panel lang={if en{"en"}else{"zh"}} state={self.data["shared_browser"].to_string()} busy={self.web_busy.unwrap_or("")} error={self.web_error.clone()}/>}}else{Html::default()}}
             <div class="home-robot-scene voice-robot-scene has-room">{crate::home::ocean_scene()}<RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating} framing="bust"/>
                 // Speech bubbles stay over the scene: the reply is readable while
@@ -615,6 +616,32 @@ impl App {
             {if support.offers_vr(){html!{<button type="button" class="xr-enter" disabled={open} onclick={enter(RoomMode::Vr)}>{icon("headset")}<span>{if en{"Meet in VR"}else{"在 VR 里陪伴"}}</span></button>}}else{Html::default()}}
             {if support.offers_mr(){html!{<button type="button" class="xr-enter is-mr" disabled={open} onclick={enter(RoomMode::Ar)}>{icon("room")}<span>{if en{"Xiao Lan in my room"}else{"小澜来我房间"}}</span></button>}}else{Html::default()}}
             {if self.xr_presence==RoomPresence::Starting{html!{<span class="xr-note" role="status">{if en{"Opening the headset room…"}else{"正在打开头显房间…"}}</span>}}else if !self.xr_error.is_empty(){html!{<span class="xr-note is-error" role="alert">{if en{format!("Couldn't open the headset room ({}).",self.xr_error)}else{format!("没能打开头显房间（{}）。",self.xr_error)}}</span>}}else{Html::default()}}
+        </>}
+    }
+
+    /// The headset sound switch, on headset browsers that can use it: push
+    /// to talk then records from the headset's microphone and Xiao Lan
+    /// speaks in the headset.
+    fn render_headset_sound(&self, en: bool) -> Html {
+        let state = &self.headset.state;
+        if !self.xr_support.headset || !state.available {
+            return Html::default();
+        }
+        let on = state.enabled;
+        // Sound starts, and the microphone is asked for, inside the tap itself.
+        let toggle = Callback::from(|_: MouseEvent| {
+            if headset_audio::state().enabled {
+                headset_audio::disable();
+            } else {
+                headset_audio::enable();
+            }
+        });
+        let note = headset_audio::note(state, &self.ui_language).map(|(text, error)| {
+            html! {<span class={classes!("xr-note", "headset-sound-note", error.then_some("is-error"))} role={if error{"alert"}else{"status"}}>{text}</span>}
+        });
+        html! {<>
+            <button type="button" data-headset-sound="" class={classes!("headset-sound", on.then_some("is-on"), state.playing.then_some("is-playing"))} aria-pressed={if on{"true"}else{"false"}} onclick={toggle}>{icon("volume")}<span>{if en{"Headset sound"}else{"头显声音"}}</span></button>
+            {note.unwrap_or_default()}
         </>}
     }
 

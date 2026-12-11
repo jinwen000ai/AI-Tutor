@@ -4,4 +4,5 @@ import './robot-companion.js';
 import './whale-companion.js';
 import './xr-room.js';
 import './web-panel.js';
+import './headset-audio.js';
 await init();

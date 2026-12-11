@@ -14,6 +14,7 @@ mod confirm_forget;
 mod conversation_history;
 mod evidence_labels;
 mod experiment_comparison;
+mod headset_audio;
 mod help_preference;
 mod historical_comparisons;
 mod home;

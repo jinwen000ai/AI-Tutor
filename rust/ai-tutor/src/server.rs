@@ -1803,6 +1803,7 @@ pub fn router(app: Arc<Workstation>) -> Router {
         .route("/api/events", get(events))
         .route("/api/video/stream", get(crate::video_stream::upgrade))
         .route("/api/browser/stream", get(crate::shared_browser::stream::upgrade))
+        .route("/api/audio/headset", get(crate::audio::headset::socket::upgrade))
         .route(
             "/api/learners/{lid}/sessions",
             get(activity_history::catalog),
@@ -1837,6 +1838,9 @@ mod help_preference_api_tests;
 #[cfg(test)]
 #[path = "shared_browser_api_tests.rs"]
 mod shared_browser_api_tests;
+#[cfg(test)]
+#[path = "headset_api_tests.rs"]
+mod headset_api_tests;
 
 #[cfg(test)]
 #[path = "voice_loop_integration_tests.rs"]

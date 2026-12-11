@@ -55,6 +55,31 @@ pub fn t<'a>(language: &str, source: &'a str) -> &'a str {
     }
     match source {
         "继续活动" => "Continuing activity",
+        "这个浏览器用不了头显的麦克风和扬声器。" => {
+            "This browser can't use the headset's microphone and speakers."
+        }
+        "浏览器没让本页播放声音，请再点一次“头显声音”。" => {
+            "The browser didn't let this page play sound. Tap Headset sound again."
+        }
+        "头显没有允许使用麦克风，请在浏览器设置里允许本页使用麦克风。" => {
+            "The headset didn't allow its microphone. Allow it for this page in the browser's settings."
+        }
+        "头显的麦克风打不开。" => "The headset's microphone couldn't be opened.",
+        "头显声音和电脑上的版本不一致，请刷新页面。" => {
+            "Headset sound doesn't match this computer's version. Reload the page."
+        }
+        "头显声音还在连接，请稍后再按住说话。" => {
+            "Headset sound is still connecting. Try again in a moment."
+        }
+        "头显声音没能打开。" => "Headset sound couldn't start.",
+        "头显麦克风断开了，这段录音没有保留。请重新按住说话。" => {
+            "The headset microphone disconnected, so this recording was dropped. Hold to talk again."
+        }
+        "正在连接头显声音…" => "Connecting headset sound…",
+        "用头显说话，小澜的声音也在头显里。" => {
+            "Talk into the headset; Xiao Lan speaks in it too."
+        }
+        "另一个头显页面接管了声音。" => "Another headset page has the sound now.",
         "请求未被接受，请核对当前活动。" => {
             "The request was not accepted. Check the current activity."
         }

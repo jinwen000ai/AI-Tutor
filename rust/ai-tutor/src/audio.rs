@@ -12,6 +12,7 @@ mod capture_processing;
 mod capture_processing_tests;
 mod echo_cancel;
 mod final_transcript;
+pub(crate) mod headset;
 mod input_devices;
 mod render_reference;
 #[cfg(all(test, windows))]
@@ -20,6 +21,7 @@ use final_transcript::FinalAsrSlot;
 mod pcm_output;
 #[cfg(test)]
 pub(crate) mod recording_test;
+mod sapi_render;
 mod speech_output;
 mod streaming_asr;
 #[cfg(all(test, windows))]
@@ -169,6 +171,7 @@ pub struct AudioService {
     input_devices: Arc<input_devices::InputDevices>,
     render_reference: Arc<render_reference::RenderReference>,
     barge_in_enabled: bool,
+    headset: Arc<headset::HeadsetAudio>,
 }
 
 fn patch(info: &Arc<Mutex<Value>>, key: &str, value: Value) {
@@ -227,6 +230,8 @@ impl AudioService {
         let capture_reference = processing_policy
             .enabled()
             .then(|| render_reference.clone());
+        let headset = Arc::new(headset::HeadsetAudio::default());
+        let capture_headset = headset.clone();
         std::thread::Builder::new()
             .name("wasapi-owner".into())
             .spawn(move || {
@@ -239,6 +244,7 @@ impl AudioService {
                     capture_devices,
                     capture_reference,
                     monitor_speech_epoch,
+                    capture_headset,
                 )
             })
             .expect("audio owner thread");
@@ -251,6 +257,7 @@ impl AudioService {
         let speech_reference = processing_policy
             .enabled()
             .then(|| render_reference.clone());
+        let speech_headset = headset.clone();
         std::thread::Builder::new()
             .name("speech-owner".into())
             .spawn(move || {
@@ -263,6 +270,7 @@ impl AudioService {
                     speech_closing,
                     defer_initial_tts,
                     speech_reference,
+                    speech_headset,
                 ) {
                     patch(&speech_info, "error", json!(error.to_string()));
                 }
@@ -284,6 +292,7 @@ impl AudioService {
             input_devices,
             render_reference,
             barge_in_enabled: processing_policy.barge_in_enabled(),
+            headset,
         }
     }
 
@@ -308,6 +317,7 @@ impl AudioService {
             status["capture_pending_result"] = json!(false);
         }
         self.input_devices.stamp_status(&mut status);
+        status["headset"] = self.headset.status();
         status["asr_precise_ready"] = json!(self.precise_asr_ready());
         status["render_reference"] = self.render_reference.status();
         status["asr_ready"] = json!(
@@ -408,7 +418,14 @@ impl AudioService {
             .map_err(anyhow::Error::msg)
     }
     pub(crate) fn validate_input_selection(&self, selection: &InputSelection) -> Result<()> {
+        if let InputSelection::Headset(link) = selection {
+            anyhow::ensure!(self.headset.link_ready(link), headset::NOT_CONNECTED);
+        }
         self.input_devices.validate(selection)
+    }
+    /// The headset page's microphone and speaker link.
+    pub(crate) fn headset(&self) -> Arc<headset::HeadsetAudio> {
+        self.headset.clone()
     }
     pub(crate) fn validate_endpoint_selection(
         &self,
@@ -605,6 +622,12 @@ impl AudioService {
         }
         let busy_reset = BusyReset(self.asr_busy.clone());
         let asr_started = Instant::now();
+        // The headset sends its last samples on its own socket. Give them a
+        // moment to arrive; a page that never says so cannot hold the stop.
+        let waited = Instant::now();
+        while self.headset.mic_pending(token) && waited.elapsed() < headset::MIC_END_WAIT {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         let (send, receive) = oneshot::channel();
         if self
             .capture
@@ -960,6 +983,7 @@ impl AudioService {
                 input_devices: Arc::new(input_devices::InputDevices::new()),
                 render_reference: render_reference::RenderReference::new(false),
                 barge_in_enabled: false,
+                headset: Arc::default(),
             },
             TestTtsQueue(receive),
         )
@@ -977,6 +1001,10 @@ enum InputStream {
     #[cfg(test)]
     Fake {
         _close: TestInputClose,
+    },
+    /// The headset page's microphone: no device, only a slot it may fill.
+    Headset {
+        _slot: headset::MicSlot,
     },
 }
 #[cfg(test)]
@@ -1338,6 +1366,7 @@ fn open_capture(
         return Ok(receipt);
     }
     let (chosen, device) = match &selection {
+        InputSelection::Headset(_) => bail!("头显麦克风不经过电脑的录音设备"),
         InputSelection::Bound(binding) => input_devices.resolve(binding)?,
         InputSelection::Legacy(id) => {
             let devices = cpal::default_host().input_devices()?.collect::<Vec<_>>();
@@ -1507,6 +1536,7 @@ fn open_capture(
     Ok(receipt)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn capture_loop(
     receiver: mpsc::Receiver<CaptureCommand>,
     info: Arc<Mutex<Value>>,
@@ -1516,6 +1546,7 @@ fn capture_loop(
     input_devices: Arc<input_devices::InputDevices>,
     reference: Option<Arc<render_reference::RenderReference>>,
     speech_generation: Arc<AtomicU64>,
+    headset: Arc<headset::HeadsetAudio>,
 ) {
     let mut recording: Option<Recording> = None;
     // Created only by an explicit device-list request; no startup enumeration.
@@ -1555,18 +1586,30 @@ fn capture_loop(
                     let _ = response.send(Err("已有录音，请先松开或停止".into()));
                     continue;
                 }
-                let result = open_capture(
-                    &mut recording,
-                    selection,
-                    mode,
-                    expected,
-                    streaming,
-                    &info,
-                    &generation,
-                    &input_devices,
-                    &reference,
-                    None,
-                )
+                let result = match &selection {
+                    InputSelection::Headset(link) => headset::open_capture(
+                        &mut recording,
+                        &headset,
+                        link,
+                        mode,
+                        expected,
+                        streaming,
+                        &info,
+                        &generation,
+                    ),
+                    _ => open_capture(
+                        &mut recording,
+                        selection,
+                        mode,
+                        expected,
+                        streaming,
+                        &info,
+                        &generation,
+                        &input_devices,
+                        &reference,
+                        None,
+                    ),
+                }
                 .map_err(|error| error.to_string());
                 let _ = response.send(result);
             }
@@ -1836,6 +1879,7 @@ mod tests {
                 devices,
                 None,
                 Arc::new(AtomicU64::new(0)),
+                Arc::default(),
             )
         });
         let (reply, result) = oneshot::channel();
@@ -1928,6 +1972,7 @@ mod tests {
             input_devices: Arc::new(input_devices::InputDevices::new()),
             render_reference: render_reference::RenderReference::new(false),
             barge_in_enabled: false,
+            headset: Arc::default(),
         };
         // This fixture never follows an external descriptor.
         assert!(service.stop_recording_expected("zh", 1).await.is_err());
@@ -2002,6 +2047,7 @@ mod tests {
                 Arc::new(input_devices::InputDevices::new()),
                 None,
                 Arc::new(AtomicU64::new(0)),
+                Arc::default(),
             )
         });
         let (reply, result) = oneshot::channel();
@@ -2063,6 +2109,7 @@ mod tests {
             input_devices: Arc::new(input_devices::InputDevices::new()),
             render_reference: render_reference::RenderReference::new(false),
             barge_in_enabled: false,
+            headset: Arc::default(),
         };
         assert_eq!(service.status()["state"], "transcribing");
         service.asr_busy.store(false, Ordering::SeqCst);

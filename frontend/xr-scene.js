@@ -48,6 +48,12 @@ const FALLBACK_EYE_HEIGHT = 1.45;
 const GLIDE_SECONDS = 0.9;
 /** A hover move is sent once the ray has moved this far across the page. */
 const HOVER_STEP = 0.0015;
+/** Her voice starts a little below her eyes; scratch vectors for placing it each frame. */
+const MOUTH_BELOW_EYES = 0.08;
+const VOICE_TURN = new THREE.Quaternion();
+const VOICE_FORWARD = new THREE.Vector3();
+const VOICE_UP = new THREE.Vector3();
+const VOICE_MOUTH = new THREE.Vector3();
 const easeInOut = t => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
 function makeRay() {
@@ -489,6 +495,7 @@ export class XrScene {
       this.companion.greet();
     }
     this.companion.update(dt, this.viewer);
+    if (pose) this._placeVoice(pose);
     this.panel.mesh.updateMatrixWorld();
     this.web.update(this._hover, this._pressed);
     this.web.group.updateMatrixWorld(true);
@@ -510,11 +517,32 @@ export class XrScene {
     this.onAfterFrame();
   }
 
+  /**
+   * With headset sound on (headset-audio.js), Xiao Lan's voice comes from
+   * where she stands and follows the head as it turns.
+   */
+  _placeVoice(pose) {
+    const audio = globalThis.aiTutorHeadsetAudio;
+    if (!audio?.placing?.()) return;
+    const { position: p, orientation: o } = pose.transform;
+    const turn = VOICE_TURN.set(o.x, o.y, o.z, o.w);
+    const forward = VOICE_FORWARD.set(0, 0, -1).applyQuaternion(turn);
+    const up = VOICE_UP.set(0, 1, 0).applyQuaternion(turn);
+    const mouth = this.companion.eyeWorld(VOICE_MOUTH);
+    mouth.y -= MOUTH_BELOW_EYES;
+    audio.place({
+      listener: { position: [p.x, p.y, p.z], forward: [forward.x, forward.y, forward.z], up: [up.x, up.y, up.z] },
+      voice: [mouth.x, mouth.y, mouth.z],
+    });
+  }
+
   /** Releases every GPU resource and the canvas. */
   dispose() {
     if (this.ended) return;
     this.ended = true;
     this._releaseTalk();
+    // Back on the flat page the voice comes from straight ahead.
+    globalThis.aiTutorHeadsetAudio?.center?.();
     this.session?.removeEventListener('visibilitychange', this._onVisibility);
     this.renderer?.setAnimationLoop(null);
     for (const pointer of this.pointers ?? []) {
