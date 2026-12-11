@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force -Path $taskAssets | Out-Null
 & $taskBindgen --target web --no-typescript --out-dir $taskAssets --out-name tutor_ui (Join-Path $taskRoot 'target\ui\wasm32-unknown-unknown\release\tutor-ui.wasm')
 if ($LASTEXITCODE -ne 0) { throw 'WebAssembly binding generation failed.' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'index.html') -Destination (Join-Path $taskDist 'index.html') -Force
-foreach ($taskAsset in @('style.css','parent-center.css','theme.css','stage.css','pages.css','bootstrap.js','robot-companion.js','whale-companion.js','whale-engine.js','whale-rig.js','companion-pose.js','scene-camera.js','companion-roaming.js','app-icon.svg','manifest.webmanifest')) {
+foreach ($taskAsset in @('style.css','parent-center.css','theme.css','stage.css','pages.css','bootstrap.js','robot-companion.js','whale-companion.js','whale-engine.js','whale-rig.js','companion-pose.js','scene-camera.js','companion-roaming.js','xr-room.js','xr-scene.js','xr-whale.js','xr-panel.js','xr-environment.js','app-icon.svg','manifest.webmanifest')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $taskAsset) -Destination (Join-Path $taskAssets $taskAsset) -Force
 }
 $taskCompanion = Get-Content (Join-Path $taskRoot 'models\companion\whale-maid.json') -Raw -Encoding UTF8 | ConvertFrom-Json

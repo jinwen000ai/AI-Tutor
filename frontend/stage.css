@@ -168,7 +168,9 @@
 .voice-status,
 .robot-tools > button,
 .robot-motion-panel > summary,
-.voice-links a {
+.voice-links a,
+.voice-links .xr-enter,
+.voice-links .xr-note {
   -webkit-backdrop-filter: var(--blur-s);
   backdrop-filter: var(--blur-s);
 }
@@ -559,6 +561,64 @@
   font-size: 13px;
 }
 .voice-links a svg { width: 16px; height: 16px; color: var(--ink-2); }
+
+/* Headset room (xr-room.js): entry chips beside the text link. The room
+   draws only inside the headset; its element and canvas take no space here. */
+.voice-links { flex-wrap: wrap; align-items: center; max-width: calc(100% - var(--page-gutter) * 2); }
+.voice-links .xr-enter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 17px 0 13px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.voice-links .xr-enter svg { width: 18px; height: 18px; color: var(--blue-600); }
+/* VR is the headset's main way in: a deep navy pearl with a champagne glyph. */
+.voice-links .xr-enter:not(.is-mr) {
+  background: linear-gradient(135deg, var(--navy-700), var(--navy-950));
+  color: var(--pearl-50);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 1px rgba(11,21,51,.5), 0 10px 24px -12px rgba(11,21,51,.6);
+}
+.voice-links .xr-enter:not(.is-mr) svg { color: var(--gold-300); }
+.voice-links .xr-enter:not(.is-mr):hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--navy-600), var(--navy-900));
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 1px rgba(11,21,51,.5), 0 14px 28px -12px rgba(11,21,51,.62);
+}
+.voice-links .xr-enter:not(.is-mr):active:not(:disabled) {
+  background: linear-gradient(135deg, var(--navy-800), var(--navy-950));
+  box-shadow: inset 0 1px 3px rgba(0,0,0,.3), 0 0 0 1px rgba(11,21,51,.55);
+}
+.voice-links .xr-enter:disabled { opacity: .62; cursor: progress; }
+.voice-links .xr-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  max-width: min(440px, 100%);
+  margin: 0;
+  padding: 6px 15px 6px 12px;
+  border-radius: 18px;
+  background: var(--glass-sheen), var(--glass-chip);
+  box-shadow: var(--rim), var(--lift-1);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.voice-links .xr-note svg { width: 16px; height: 16px; flex: none; color: var(--ink-3); }
+.voice-links .xr-note.is-error { background: var(--rose-100); color: var(--rose-600); }
+ai-tutor-xr-room { display: none !important; }
+.xr-room-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0;
+  pointer-events: none;
+}
 
 .voice-bubbles {
   position: absolute;

@@ -30,6 +30,7 @@ use crate::{
     tutor_stream::TutorStream,
     tutor_stream_state::{is_stream_turn, StreamKey},
     voice_loop_controls::VoiceLoopControls,
+    xr_room::{self, Mode as RoomMode, Presence as RoomPresence, RoomState},
 };
 
 #[derive(Properties, PartialEq)]
@@ -104,6 +105,8 @@ pub(crate) fn icon(name: &str) -> Html {
         }
         "user" => "M16 7.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4.5 21a7.5 7.5 0 0 1 15 0",
         "caption" => "M3 5h18v14H3z M7 10h4 M13 10h4 M7 14h10",
+        "headset" => "M5 7h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3.6l-1.7-2.2a2.1 2.1 0 0 0-3.4 0L8.6 17H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M6.6 11.6a1.6 1.6 0 0 1 3.2 0 M14.2 11.6a1.6 1.6 0 0 1 3.2 0",
+        "room" => "M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9",
         "swap" => "M4 8h14l-3.5-3.5 M20 16H6l3.5 3.5",
         "tail" => "M12 9C9.6 6.3 6.3 5.2 3 5.6c1.2 4 4.2 6.9 7.6 7.5l.6 5.4 M12 9c2.4-2.7 5.7-3.8 9-3.4-1.2 4-4.2 6.9-7.6 7.5l-.6 5.4 M3.5 21c2.8-1.5 5.7-1.5 8.5 0s5.7 1.5 8.5 0",
         _ => {
@@ -400,26 +403,7 @@ impl App {
             Some("synthesizing" | "preparing")
         );
         let companion = crate::robot_companion::companion_name(en);
-        let speaking_status = if en {
-            format!("{companion} is speaking…")
-        } else {
-            format!("{companion}正在说…")
-        };
-        let (status, status_state) = if self.vision_speaking {
-            (speaking_status, "speaking")
-        } else if self.recording {
-            ((if en { "Release to finish" } else { "松开结束" }).to_owned(), "recording")
-        } else if self.transcribing {
-            ((if en { "Transcribing locally…" } else { "正在本机转写…" }).to_owned(), "working")
-        } else if generating {
-            (if en { format!("{companion} is thinking…") } else { format!("{companion}正在思考…") }, "working")
-        } else if preparing_audio {
-            ((if en { "Preparing speech…" } else { "正在准备朗读…" }).to_owned(), "working")
-        } else if speaking_audio {
-            (speaking_status, "speaking")
-        } else {
-            (String::new(), "idle")
-        };
+        let (status, status_state) = self.voice_status(companion, en);
         let draft_label = if crate::companion_activity::selected_activity(&self.input, en).is_some()
         {
             if en {
@@ -466,11 +450,11 @@ impl App {
             html! {<RecordingReview transcript={Option::<String>::None} submission={submission} ui_language={self.ui_language.clone()} enabled={!self.input_disabled()&&self.busy.is_empty()} on_adopt={ctx.link().callback(|(kind,append)|Msg::AdoptRecordingText(kind,append))} on_dismiss={ctx.link().callback(Msg::DismissRecordingText)}/>}
         } else {
             html! {<><div class="voice-controls">{self.render_ptt_button(ctx)}{if self.vision_audio_ready{html!{<button class="secondary look-button play-vision-button" disabled={!self.busy.is_empty()} onclick={click(ctx,Action::PlayVision)}>{icon("volume")}{if en{"Hear the answer"}else{"听回答"}}</button>}}else if can_look{html!{<button class="secondary look-button" disabled={self.input_disabled()||!self.busy.is_empty()||self.recording||self.transcribing} title={if en{format!("Send only the current camera picture to {companion}, once")}else{format!("只把当前这一张画面发给{companion}看一次")}} aria-label={if en{format!("Show this picture to {companion}. Sends one current camera picture.")}else{"看看这个。只发送当前一张摄像头画面。".to_owned()}} onclick={click(ctx,Action::LookAtCamera)}>{icon("camera")}{if en{"Look at this"}else{"看看这个"}}</button>}}else{Html::default()}}<button class="stop-button" disabled={!self.stop_available()} title={t(&self.ui_language,"停止生成和播报")} onclick={click(ctx,Action::Stop)}>{icon("stop")}{t(&self.ui_language,"停止")}</button></div>
-                <details class="voice-draft"><summary>{icon("study")}{draft_label}{icon("chevron")}</summary><div class="voice-draft-body"><textarea ref={self.composer_input.clone()} aria-label={if en{format!("A question or discovery for {companion}")}else{format!("给{companion}的问题或新发现")}} placeholder={if en{"Type a question or idea…"}else{"输入问题或想法…"}} value={self.input.clone()} disabled={self.input_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/><div><button class="primary" disabled={self.input_disabled()||self.sending_request()||!self.busy.is_empty()||self.input.trim().is_empty()} onclick={click(ctx,Action::Send)}>{icon("send")}{t(&self.ui_language,"发送")}</button>{if !self.input.is_empty(){html!{<button class="text-button" onclick={ctx.link().callback(|_|Msg::ClearInputDraft)}>{if en{"Clear"}else{"清空"}}</button>}}else{Html::default()}}</div></div></details>
+                <details class="voice-draft"><summary>{icon("study")}{draft_label}{icon("chevron")}</summary><div class="voice-draft-body"><textarea ref={self.composer_input.clone()} aria-label={if en{format!("A question or discovery for {companion}")}else{format!("给{companion}的问题或新发现")}} placeholder={if en{"Type a question or idea…"}else{"输入问题或想法…"}} value={self.input.clone()} disabled={self.input_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/><div><button class="primary" disabled={!self.send_available()} onclick={click(ctx,Action::Send)}>{icon("send")}{t(&self.ui_language,"发送")}</button>{if !self.input.is_empty(){html!{<button class="text-button" onclick={ctx.link().callback(|_|Msg::ClearInputDraft)}>{if en{"Clear"}else{"清空"}}</button>}}else{Html::default()}}</div></div></details>
             </>}
         };
         html! {<section class="voice-companion" aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
-            <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a></div>
+            <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a>{self.render_xr_entry(en)}</div>
             <div class="home-robot-scene voice-robot-scene has-room">{crate::home::ocean_scene()}<RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating} framing="bust"/>
                 // Speech bubbles stay over the scene: the reply is readable while
                 // the companion speaks, and the child's words appear as they talk,
@@ -483,11 +467,104 @@ impl App {
             <p class="voice-status" role="status" data-state={status_state}>{status}</p>
             {controls}
             {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
+            {if self.xr_support.available()||self.xr_presence.open(){html!{<ai-tutor-xr-room ref={self.xr_room.clone()} lang={if en{"en"}else{"zh"}} state={self.xr_room_state(en)}/>}}else{Html::default()}}
         </section>}
     }
 
-    fn render_ptt_button(&self, ctx: &Context<Self>) -> Html {
+    /// The voice page's status line and its tone: idle, recording, working or speaking.
+    fn voice_status(&self, companion: &str, en: bool) -> (String, &'static str) {
+        let audio = self.data["audio"]["state"].as_str();
+        let generating = matches!(
+            self.data["session"]["status"].as_str(),
+            Some("generating" | "running")
+        );
+        let speaking = || {
+            if en {
+                format!("{companion} is speaking…")
+            } else {
+                format!("{companion}正在说…")
+            }
+        };
+        if self.vision_speaking {
+            (speaking(), "speaking")
+        } else if self.recording {
+            ((if en { "Release to finish" } else { "松开结束" }).to_owned(), "recording")
+        } else if self.transcribing {
+            ((if en { "Transcribing locally…" } else { "正在本机转写…" }).to_owned(), "working")
+        } else if generating {
+            (if en { format!("{companion} is thinking…") } else { format!("{companion}正在思考…") }, "working")
+        } else if matches!(audio, Some("synthesizing" | "preparing")) {
+            ((if en { "Preparing speech…" } else { "正在准备朗读…" }).to_owned(), "working")
+        } else if matches!(audio, Some("speaking" | "playing")) {
+            (speaking(), "speaking")
+        } else {
+            (String::new(), "idle")
+        }
+    }
+
+    /// What the headset room shows; each `can_*` is the predicate of the 2D
+    /// control it stands for. The room always shows Xiao Lan.
+    fn xr_room_state(&self, en: bool) -> String {
         let session = &self.data["session"];
+        let generating = matches!(session["status"].as_str(), Some("generating" | "running"));
+        let mut audio = self.data["audio"].clone();
+        if self.vision_speaking {
+            audio["state"] = json!("speaking");
+        }
+        let (status, status_state) =
+            self.voice_status(crate::robot_companion::character_name(false, en), en);
+        let review = [ReviewKind::Transcript, ReviewKind::Submission]
+            .into_iter()
+            .find_map(|kind| self.recording_draft.review(kind).map(|text| (kind, text)));
+        RoomState {
+            mood: if self.recording {
+                "listening"
+            } else {
+                crate::robot_companion::mood(&audio, generating)
+            },
+            status,
+            status_state,
+            session: self.has_session() && session["status"] != "finished",
+            can_talk: self.talk_available(),
+            recording: self.recording,
+            record_start_pending: self.record_start_pending,
+            transcribing: self.transcribing,
+            draft: &self.input,
+            can_send: self.send_available() && review.is_none(),
+            can_clear: !self.input.is_empty(),
+            review,
+            can_review: !self.input_disabled() && self.busy.is_empty(),
+            can_stop: self.stop_available(),
+            error: &self.error,
+        }
+        .to_json()
+    }
+
+    /// Buttons that open the headset room, shown only where WebXR can start.
+    fn render_xr_entry(&self, en: bool) -> Html {
+        let support = self.xr_support;
+        if support.needs_localhost() {
+            return html! {<p class="xr-note" role="note">{icon("headset")}<span>{if en{"To meet Xiao Lan in VR, open this page at its localhost address on the headset."}else{"想在 VR 里见小澜：请在头显里用 localhost 地址打开本页。"}}</span></p>};
+        }
+        if !support.available() {
+            return Html::default();
+        }
+        let open = self.xr_presence.open();
+        let enter = |mode: RoomMode| {
+            let room = self.xr_room.clone();
+            // The session must be requested inside the click itself.
+            Callback::from(move |_: MouseEvent| {
+                xr_room::enter(&room, mode);
+            })
+        };
+        html! {<>
+            {if support.offers_vr(){html!{<button type="button" class="xr-enter" disabled={open} onclick={enter(RoomMode::Vr)}>{icon("headset")}<span>{if en{"Meet in VR"}else{"在 VR 里陪伴"}}</span></button>}}else{Html::default()}}
+            {if support.offers_mr(){html!{<button type="button" class="xr-enter is-mr" disabled={open} onclick={enter(RoomMode::Ar)}>{icon("room")}<span>{if en{"Xiao Lan in my room"}else{"小澜来我房间"}}</span></button>}}else{Html::default()}}
+            {if self.xr_presence==RoomPresence::Starting{html!{<span class="xr-note" role="status">{if en{"Opening the headset room…"}else{"正在打开头显房间…"}}</span>}}else if !self.xr_error.is_empty(){html!{<span class="xr-note is-error" role="alert">{if en{format!("Couldn't open the headset room ({}).",self.xr_error)}else{format!("没能打开头显房间（{}）。",self.xr_error)}}</span>}}else{Html::default()}}
+        </>}
+    }
+
+    fn render_ptt_button(&self, ctx: &Context<Self>) -> Html {
         let pointer_down = ctx.link().callback(|event: PointerEvent| {
             if let Some(target) = event
                 .current_target()
@@ -513,7 +590,7 @@ impl App {
                 None
             }
         });
-        html! {<button ref={self.voice_button.clone()} class={classes!("ptt",self.recording.then_some("recording"))} disabled={self.voice_loop.active()||!self.has_session()||session["status"]=="finished"||self.transcribing||!self.busy.is_empty()||self.recording_draft.review(ReviewKind::Transcript).is_some()} onpointerdown={pointer_down} onpointerup={ctx.link().callback(|_|Msg::RecordEnd)} onpointercancel={ctx.link().callback(|_|Msg::RecordEnd)} onblur={ctx.link().callback(|_|Msg::RecordEnd)} onkeydown={key_down} onkeyup={key_up}>{icon("mic")}{if self.recording{t(&self.ui_language,"松开结束")}else{t(&self.ui_language,"按住说话")}}</button>}
+        html! {<button ref={self.voice_button.clone()} class={classes!("ptt",self.recording.then_some("recording"))} disabled={!self.talk_available()} onpointerdown={pointer_down} onpointerup={ctx.link().callback(|_|Msg::RecordEnd)} onpointercancel={ctx.link().callback(|_|Msg::RecordEnd)} onblur={ctx.link().callback(|_|Msg::RecordEnd)} onkeydown={key_down} onkeyup={key_up}>{icon("mic")}{if self.recording{t(&self.ui_language,"松开结束")}else{t(&self.ui_language,"按住说话")}}</button>}
     }
 
     fn render_dialogue(&self, ctx: &Context<Self>) -> Html {

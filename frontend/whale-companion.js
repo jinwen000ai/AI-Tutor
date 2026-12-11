@@ -79,13 +79,17 @@ async function fetchCharacter(base) {
   return { manifest, images };
 }
 
-function loadCharacter(base = '/assets/whale-maid/') {
+/** Shared, cached character files; the XR room reuses the decoded parts. */
+export function loadCharacter(base = '/assets/whale-maid/') {
   sharedCharacter ??= fetchCharacter(base).catch(error => {
     sharedCharacter = null;
     throw error;
   });
   return sharedCharacter;
 }
+
+/** While the XR room is open the page is not on screen, so the 2D companion rests. */
+const xrPresenting = () => Boolean(globalThis.document?.documentElement?.dataset?.xrPresence);
 
 const TAIL_ICON = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 24C25.6 16.8 16.8 13.9 8 15c3.2 10.7 11.2 18.4 20.3 20l1.6 14.4"/><path d="M32 24c6.4-7.2 15.2-10.1 24-9-3.2 10.7-11.2 18.4-20.3 20l-1.6 14.4"/><path d="M9.3 56c7.5-4 15.2-4 22.7 0s15.2 4 22.7 0"/></svg>';
 
@@ -123,6 +127,7 @@ class AiTutorWhale extends HTMLElement {
       this._requestFrame();
     });
     this._listen(document, 'visibilitychange', () => this._updateVisibility());
+    this._listen(document, 'ai-tutor-xr-presence', () => this._updateVisibility());
     this._readLanguage();
     this._readPose(this.getAttribute('pose'));
     this._readMood(this.getAttribute('mood'));
@@ -362,7 +367,7 @@ class AiTutorWhale extends HTMLElement {
   }
 
   _updateVisibility() {
-    if (document.hidden || !this._visible) {
+    if (document.hidden || !this._visible || xrPresenting()) {
       cancelAnimationFrame(this._frame);
       this._frame = 0;
       return;
@@ -372,13 +377,13 @@ class AiTutorWhale extends HTMLElement {
   }
 
   _requestFrame() {
-    if (this._disposed || this._contextLost || !this._rig || this._frame || document.hidden || !this._visible) return;
+    if (this._disposed || this._contextLost || !this._rig || this._frame || document.hidden || !this._visible || xrPresenting()) return;
     this._frame = requestAnimationFrame(this._boundTick);
   }
 
   _tick(timestamp) {
     this._frame = 0;
-    if (this._disposed || this._contextLost || !this._rig || document.hidden || !this._visible) return;
+    if (this._disposed || this._contextLost || !this._rig || document.hidden || !this._visible || xrPresenting()) return;
     if (this._reducedMotion) {
       // One settled frame per change; no idle drift, physics, blinking or talking.
       this._rig.step(0, { still: true });

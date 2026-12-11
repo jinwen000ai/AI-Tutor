@@ -534,6 +534,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .robot-demo-toggle,
 .robot-demo-poses button,
 .voice-links a,
+.voice-links .xr-enter,
 .home-activities-link,
 .robot-motion-panel > summary,
 .parent-center .parent-center-close {
@@ -563,6 +564,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .robot-demo-toggle:hover:not(:disabled),
 .robot-demo-poses button:hover:not(:disabled),
 .voice-links a:hover,
+.voice-links .xr-enter:hover:not(:disabled),
 .home-activities-link:hover,
 .robot-motion-panel > summary:hover,
 .parent-center .parent-center-close:hover:not(:disabled) {
@@ -579,6 +581,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .robot-demo-toggle:active:not(:disabled),
 .robot-demo-poses button:active:not(:disabled),
 .voice-links a:active,
+.voice-links .xr-enter:active:not(:disabled),
 .home-activities-link:active,
 .robot-motion-panel > summary:active,
 .parent-center .parent-center-close:active:not(:disabled) {

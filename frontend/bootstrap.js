@@ -2,4 +2,5 @@
 import init from './tutor_ui.js';
 import './robot-companion.js';
 import './whale-companion.js';
+import './xr-room.js';
 await init();

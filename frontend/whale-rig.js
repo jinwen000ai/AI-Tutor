@@ -8,7 +8,8 @@
  * models/companion/ATTRIBUTION.md.
  *
  * AI Tutor changes: the studio UI, sliders and camera controls are removed.
- * Head yaw/pitch come only from the accepted hardware pose; companion moods,
+ * On the page, head yaw/pitch come only from the accepted hardware pose; in the
+ * XR room a viewer look turns her toward the child instead. Companion moods,
  * greetings and pointer gaze add local expression on top. A still mode renders
  * the settled pose for prefers-reduced-motion.
  */
@@ -71,6 +72,7 @@ export class WhaleRig {
     this.target = { ...MOOD_EXPRESSIONS.idle };
     this.mood = 'idle';
     this.hardware = { yaw: 0, pitch: 0 };
+    this.viewerLook = null;
     this.pointer = null;
     this.gesture = null;
     this.motion = null;
@@ -95,6 +97,25 @@ export class WhaleRig {
   /** Rig head angles for the hardware pose: a soft limit keeps large PTZ angles readable on a 2D face. */
   hardwareHead() {
     return { x: softLimit(this.hardware.yaw * 0.9, 24), y: softLimit(this.hardware.pitch * 0.9, 18) };
+  }
+
+  /**
+   * Direction of a virtual viewer in degrees (positive yaw: screen right,
+   * positive pitch: up), or null. Only the XR room sets this, where the child
+   * wearing the headset is the viewer: the head turns part of the way and the
+   * eyes cover the rest. It never reads, invents or sends PTZ samples.
+   */
+  setViewerLook(yaw, pitch) {
+    this.viewerLook = Number.isFinite(yaw) && Number.isFinite(pitch) ? { yaw, pitch } : null;
+  }
+
+  /** Head and eye offsets for the viewer look; zero without a viewer. */
+  viewerHead() {
+    const look = this.viewerLook;
+    if (!look) return { x: 0, y: 0, gazeX: 0, gazeY: 0 };
+    const x = softLimit(look.yaw * 0.7, 22);
+    const y = softLimit(look.pitch * 0.7, 14);
+    return { x, y, gazeX: clamp((look.yaw - x) / 28, -0.75, 0.75), gazeY: clamp((look.pitch - y) / 24, -0.6, 0.6) };
   }
 
   setMood(mood) {
@@ -212,12 +233,13 @@ export class WhaleRig {
     }
 
     const hw = this.hardwareHead();
+    const view = this.viewerHead();
     const rate = still ? 1 : 1 - Math.exp(-dt * 9);
     const fast = still ? 1 : 1 - Math.exp(-dt * 14);
-    const gazeX = (this.pointer ? this.pointer.gazeX : tg.gazeX) + thinkGazeX;
-    const gazeY = (this.pointer ? this.pointer.gazeY : tg.gazeY) + thinkGazeY;
-    const headX = clamp(hw.x + tg.headX + idleX + mHeadX, -30, 30);
-    const headY = clamp(hw.y + tg.headY + idleY + mHeadY, -30, 30);
+    const gazeX = (this.pointer ? this.pointer.gazeX : tg.gazeX + view.gazeX) + thinkGazeX;
+    const gazeY = (this.pointer ? this.pointer.gazeY : tg.gazeY + view.gazeY) + thinkGazeY;
+    const headX = clamp(hw.x + view.x + tg.headX + idleX + mHeadX, -30, 30);
+    const headY = clamp(hw.y + view.y + tg.headY + idleY + mHeadY, -30, 30);
     const headZ = clamp(tg.headZ + idleZ + mHeadZ, -25, 25);
     st.headX = lerp(st.headX, headX, rate);
     st.headY = lerp(st.headY, headY, rate);

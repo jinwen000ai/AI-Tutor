@@ -59,11 +59,29 @@ pub fn stored_character() -> &'static str {
 
 /// Display name of the chosen companion, for copy outside the stage itself.
 pub fn companion_name(en: bool) -> &'static str {
-    match (stored_character() == "robot", en) {
+    character_name(stored_character() == "robot", en)
+}
+
+pub fn character_name(robot: bool, en: bool) -> &'static str {
+    match (robot, en) {
         (true, true) => "Xiao Yu",
         (true, false) => "小宇",
         (false, true) => "Xiao Lan",
         (false, false) => "小澜",
+    }
+}
+
+/// How the companion looks for the backend's audio state: listening,
+/// speaking, thinking or idle.
+pub fn mood(audio: &Value, generating: bool) -> &'static str {
+    if audio["recording"] == true {
+        "listening"
+    } else if matches!(audio["state"].as_str(), Some("speaking" | "playing")) {
+        "speaking"
+    } else if matches!(audio["state"].as_str(), Some("synthesizing" | "preparing")) || generating {
+        "thinking"
+    } else {
+        "idle"
     }
 }
 
@@ -343,18 +361,7 @@ impl Component for RobotCompanion {
                 "连接摄像头，让伙伴同步真实转动"
             }
         };
-        let audio = &ctx.props().audio;
-        let mood = if audio["recording"] == true {
-            "listening"
-        } else if matches!(audio["state"].as_str(), Some("speaking" | "playing")) {
-            "speaking"
-        } else if matches!(audio["state"].as_str(), Some("synthesizing" | "preparing"))
-            || ctx.props().generating
-        {
-            "thinking"
-        } else {
-            "idle"
-        };
+        let mood = mood(&ctx.props().audio, ctx.props().generating);
         let other = match (whale, en) {
             (true, true) => "Switch to Xiao Yu",
             (true, false) => "换成小宇",

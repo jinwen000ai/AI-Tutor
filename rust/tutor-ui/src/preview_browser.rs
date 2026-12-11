@@ -1,5 +1,10 @@
-//! Browser resources used only by CameraPreview; every resource has an owner.
-use crate::preview_stream::{MAX_JPEG, MAX_META};
+//! Browser resources for the camera preview and streamed replies: sockets,
+//! images, page visibility and paint opportunities. Every resource has an owner.
+use crate::{
+    preview_stream::{MAX_JPEG, MAX_META},
+    xr_room,
+};
+use std::cell::Cell;
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{
     BinaryType, Blob, BlobPropertyBag, Document, Event, HtmlImageElement, MessageEvent, Url,
@@ -123,11 +128,16 @@ pub fn now() -> f64 {
         .map(|p| p.now())
         .unwrap_or(f64::NAN)
 }
+/// Whether the child cannot see the app. While the immersive room is open
+/// (frontend/xr-room.js) the headset decides: the page itself is not drawn
+/// then, yet the room shows the voice page.
 pub fn hidden() -> bool {
     web_sys::window()
         .and_then(|w| w.document())
-        .is_none_or(|d| d.hidden())
+        .is_none_or(|d| xr_room::presence(&d).page_seen().map_or(d.hidden(), |seen| !seen))
 }
+const VISIBILITY_EVENTS: [&str; 2] = ["visibilitychange", "ai-tutor-xr-presence"];
+/// Reports each change of `hidden()`, from the page or from the headset room.
 pub struct VisibilityListener {
     document: Document,
     callback: Closure<dyn FnMut(Event)>,
@@ -135,44 +145,77 @@ pub struct VisibilityListener {
 impl VisibilityListener {
     pub fn new(changed: Callback<bool>) -> Option<Self> {
         let document = web_sys::window()?.document()?;
-        let callback = Closure::wrap(
-            Box::new(move |_: Event| changed.emit(hidden())) as Box<dyn FnMut(Event)>
-        );
-        document
-            .add_event_listener_with_callback("visibilitychange", callback.as_ref().unchecked_ref())
-            .ok()?;
-        Some(Self { document, callback })
+        let last = Cell::new(hidden());
+        let callback = Closure::wrap(Box::new(move |_: Event| {
+            let now = hidden();
+            if last.replace(now) != now {
+                changed.emit(now);
+            }
+        }) as Box<dyn FnMut(Event)>);
+        let listener = Self { document, callback };
+        for name in VISIBILITY_EVENTS {
+            listener
+                .document
+                .add_event_listener_with_callback(name, listener.callback.as_ref().unchecked_ref())
+                .ok()?;
+        }
+        Some(listener)
     }
 }
 impl Drop for VisibilityListener {
     fn drop(&mut self) {
-        let _ = self.document.remove_event_listener_with_callback(
-            "visibilitychange",
-            self.callback.as_ref().unchecked_ref(),
-        );
+        for name in VISIBILITY_EVENTS {
+            let _ = self
+                .document
+                .remove_event_listener_with_callback(name, self.callback.as_ref().unchecked_ref());
+        }
     }
 }
 
+enum FrameRequest {
+    Window(i32),
+    /// Headset browsers may stop page animation frames while the immersive
+    /// room is drawn; the room then runs the callback after its own frame.
+    Room(f64),
+}
+/// A callback after the next frame that can show the current DOM.
 pub struct PaintOpportunity {
-    id: i32,
+    request: FrameRequest,
     _callback: Closure<dyn FnMut(f64)>,
 }
 impl PaintOpportunity {
     pub fn new(done: Callback<()>) -> Option<Self> {
         let callback = Closure::wrap(Box::new(move |_: f64| done.emit(())) as Box<dyn FnMut(f64)>);
-        let id = web_sys::window()?
-            .request_animation_frame(callback.as_ref().unchecked_ref())
-            .ok()?;
+        let window = web_sys::window()?;
+        let room_open = window
+            .document()
+            .is_some_and(|d| xr_room::presence(&d).open());
+        let request = match room_open
+            .then(|| xr_room::request_frame(callback.as_ref()))
+            .flatten()
+        {
+            Some(id) => FrameRequest::Room(id),
+            None => FrameRequest::Window(
+                window
+                    .request_animation_frame(callback.as_ref().unchecked_ref())
+                    .ok()?,
+            ),
+        };
         Some(Self {
-            id,
+            request,
             _callback: callback,
         })
     }
 }
 impl Drop for PaintOpportunity {
     fn drop(&mut self) {
-        if let Some(window) = web_sys::window() {
-            let _ = window.cancel_animation_frame(self.id);
+        match self.request {
+            FrameRequest::Window(id) => {
+                if let Some(window) = web_sys::window() {
+                    let _ = window.cancel_animation_frame(id);
+                }
+            }
+            FrameRequest::Room(id) => xr_room::cancel_frame(id),
         }
     }
 }

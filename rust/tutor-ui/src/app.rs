@@ -17,6 +17,7 @@ use crate::{
     voice_loop::{
         Device as LoopDevice, LoopKey, Owner as LoopOwner, Phase as LoopPhase, VoiceLoop,
     },
+    xr_room::{self, PresenceChange, RoomAction, RoomEvents},
 };
 use gloo_timers::callback::Timeout;
 use serde_json::{json, Value};
@@ -93,6 +94,9 @@ pub enum Msg {
     RouteChanged(AppView),
     ToggleSpeak,
     PageVisibility(bool),
+    XrSupport(xr_room::Support),
+    XrPresence(PresenceChange),
+    XrAction(RoomAction),
     CloseSegmentSpeech,
     SpeechClosed(u64, SpeechKey, ApiResult),
     ToggleTeacher,
@@ -239,6 +243,12 @@ pub struct App {
     speech_close_pending: Option<(u64, SpeechKey)>,
     speech_close_seq: u64,
     _visibility: Option<VisibilityListener>,
+    /// The headset room (frontend/xr-room.js) on the voice page.
+    pub xr_room: NodeRef,
+    pub xr_support: xr_room::Support,
+    pub xr_presence: xr_room::Presence,
+    pub xr_error: String,
+    _xr_events: Option<RoomEvents>,
     _route_listener: Option<RouteListener>,
 }
 
@@ -639,6 +649,25 @@ impl App {
             &mut self.delivery_attempts,
             &mut self.delivery_retry_blocked,
         );
+    }
+    /// Whether the hold-to-talk button accepts a press now.
+    pub fn talk_available(&self) -> bool {
+        !self.voice_loop.active()
+            && self.has_session()
+            && self.data["session"]["status"] != "finished"
+            && !self.transcribing
+            && self.busy.is_empty()
+            && self
+                .recording_draft
+                .review(ReviewKind::Transcript)
+                .is_none()
+    }
+    /// Whether the draft's send button accepts a press now.
+    pub fn send_available(&self) -> bool {
+        !self.input_disabled()
+            && !self.sending_request()
+            && self.busy.is_empty()
+            && !self.input.trim().is_empty()
     }
     pub fn input_disabled(&self) -> bool {
         !self.has_session()
@@ -1321,6 +1350,8 @@ impl Component for App {
     fn create(ctx: &Context<Self>) -> Self {
         ctx.link().send_message(Msg::FetchState(true));
         ctx.link().send_message(Msg::Discover);
+        ctx.link()
+            .send_future(async { Msg::XrSupport(xr_room::support().await) });
         let route_listener = RouteListener::new(ctx.link().callback(Msg::RouteChanged));
         Self {
             view: AppView::current(),
@@ -1408,6 +1439,14 @@ impl Component for App {
             speech_close_pending: None,
             speech_close_seq: 0,
             _visibility: VisibilityListener::new(ctx.link().callback(Msg::PageVisibility)),
+            xr_room: NodeRef::default(),
+            xr_support: xr_room::Support::default(),
+            xr_presence: xr_room::Presence::Off,
+            xr_error: String::new(),
+            _xr_events: RoomEvents::new(
+                ctx.link().callback(Msg::XrAction),
+                ctx.link().callback(Msg::XrPresence),
+            ),
             _route_listener: route_listener,
         }
     }
@@ -1913,6 +1952,38 @@ impl Component for App {
                     self.drive_speech_close(ctx);
                     ctx.link().send_message(Msg::FetchState(true));
                 }
+            }
+            Msg::XrSupport(support) => {
+                self.xr_support = support;
+            }
+            Msg::XrPresence(change) => {
+                self.xr_presence = change.presence;
+                if change.presence == xr_room::Presence::Starting {
+                    self.xr_error.clear();
+                } else if !change.error.is_empty() {
+                    self.xr_error = change.error;
+                }
+            }
+            Msg::XrAction(action) => {
+                // Releasing always goes through, like the 2D button's
+                // pointerup and blur; everything else needs the room shown
+                // and the matching 2D control enabled.
+                let msg = match action {
+                    RoomAction::TalkEnd => Msg::RecordEnd,
+                    _ if !self.xr_presence.shown() || self.view != AppView::Voice => {
+                        return false
+                    }
+                    RoomAction::TalkStart if self.talk_available() => Msg::RecordStart,
+                    RoomAction::Send if self.send_available() => Msg::Action(Action::Send),
+                    RoomAction::Clear if !self.input.is_empty() => Msg::ClearInputDraft,
+                    RoomAction::Confirm => Msg::ConfirmTranscript,
+                    RoomAction::Redo => Msg::DismissRecordingText(ReviewKind::Transcript),
+                    RoomAction::Adopt => Msg::AdoptRecordingText(ReviewKind::Submission, false),
+                    RoomAction::Discard => Msg::DismissRecordingText(ReviewKind::Submission),
+                    RoomAction::Stop if self.stop_available() => Msg::Action(Action::Stop),
+                    _ => return false,
+                };
+                return <Self as Component>::update(self, ctx, msg);
             }
             Msg::CloseSegmentSpeech => {
                 self.pause_voice_loop(ctx, "user");

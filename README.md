@@ -12,6 +12,7 @@
 - 开始对话后仍停留在伙伴场景，按住说话、松开转写，确认后再发送。
 - 活动包括互动故事、好奇问答、创意与语言游戏、经历与感受表达。
 - 首页、活动和成长记录通过底部任务栏切换，不展示模型参数或诊断后台。
+- 支持 WebXR 的头显可以从语音页进入 VR 或 MR 房间，与小澜面对面说话（原型，见[在头显里陪伴](#在头显里陪伴vr--mr-原型)）。
 
 ### 家长
 
@@ -80,6 +81,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-rust.ps1
 
 临时认证链接不要转发给他人。
 
+### 在头显里陪伴（VR / MR 原型）
+
+语音页可以进入沉浸式的“鲸之湾”：小澜站在面前的珍珠甲板上，转身看向孩子，说话时口型同步；身旁的浮动卡片显示她的回复、实时转写和待确认文字，并提供发送、停止与退出。按住手柄扳机（或在任意处捏合手指）说话，松开后与页面一样先转写、确认再发送。支持透视的头显还可以选择“小澜来我房间”，在自己的房间里见到她。
+
+PICO（以及 Quest 等基于 Android 的头显）通过 USB 打开：
+
+1. 在电脑上启动 AI Tutor。
+2. 在头显中开启开发者模式和 USB 调试，用数据线连接电脑，并在头显里允许这台电脑调试；电脑需安装 Android SDK Platform-Tools（`adb`）。
+3. 运行：
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/open-on-headset.ps1
+   ```
+
+4. 在头显浏览器打开的语音页中选择“在 VR 里陪伴”或“小澜来我房间”。
+
+脚本通过 `adb reverse` 把头显自己的 localhost 映射到电脑，服务仍只监听 `127.0.0.1`；本次启动的登录链接只经 USB 交给头显浏览器，不会打印。每次重启 AI Tutor 后需重新运行。WebXR 只在安全上下文中可用，请不要改用局域网 IP 访问。电脑浏览器若检测到可用的 WebXR 设备，语音页也会显示同一入口。
+
+当前限制：录音与播报仍使用电脑的麦克风和扬声器；房间只镜像语音页、复用页面的按钮规则，不新增后端接口，也不会自动打开麦克风、摄像头或云台。尚未在 PICO 实机上验收；目前只在模拟的 Quest 3（IWER）中完成了进入、按住扳机录音转写、瞄准卡片发送和退出的端到端检查。
+
 ## 构建与测试
 
 ```powershell
@@ -98,6 +119,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File frontend/build.ps1
 # 独立临时目录中的安装、保留与回滚测试
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
 ```
+
+2026-12-11 VR 陪伴原型验证（Linux）：界面 **189/189**（新增 5 项头显桥接测试）；伙伴组件 **49/49**（小宇 16、小澜 18、VR 房间 15）；WASM release 构建通过；在无头 Chromium（软件渲染）中用 IWER 模拟 Quest 3，配合本地模拟后端完成 VR 与 MR 的进入、按住扳机录音转写、瞄准卡片发送与退出。`scripts/open-on-headset.ps1` 只在 Linux 版 PowerShell 中用模拟 `adb` 检查了未启动、缺少 adb、未授权和正常映射四条路径。没有在 PICO 实机、真实 GPU 或 Windows 发布构建上验收。
 
 2026-12-10 界面改版验证（Linux）：界面 **184/184**；伙伴组件 **34/34**（小宇 16、小澜 18）；WASM target 编译检查通过；使用本地模拟后端在无头 Chromium（软件渲染）中检查了各页面的桌面、平板与手机宽度。本轮没有完成 Windows 发布构建、真实 GPU、模型或设备验收。
 
