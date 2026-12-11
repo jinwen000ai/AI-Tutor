@@ -244,6 +244,13 @@ export class XrPanel {
     const hovered = this.hover === region.id && region.enabled;
     const pressed = this.pressed === region.id && region.enabled;
     ctx.save();
+    if (hovered) {
+      // The page's focus ring, drawn wide enough to read in the headset.
+      roundRect(ctx, x - 5, y - 5, w + 10, h + 10, h / 2 + 5);
+      ctx.strokeStyle = kind === 'danger' ? C.rose600 : C.blue600;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
     ctx.globalAlpha = region.enabled ? 1 : 0.42;
     roundRect(ctx, x, y + (pressed ? 2 : 0), w, h, h / 2);
     if (kind === 'primary' || kind === 'active') {

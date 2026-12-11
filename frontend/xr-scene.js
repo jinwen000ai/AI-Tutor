@@ -59,17 +59,26 @@ function makeRay() {
   return ray;
 }
 
+/**
+ * Where the ray meets the card: a pearl dot with a navy rim, readable on the
+ * light card and on navy buttons alike. The wider ring helps find the point
+ * on the card and hides over a button, which shows its own hover ring, so
+ * the cursor never covers the label.
+ */
 function makeCursor() {
   const group = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.0075, 0.0105, 40),
-    new THREE.MeshBasicMaterial({ color: 0x24376f, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));
-  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0034, 24),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false }));
+  const flat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.0068, 0.0088, 40), flat(0x24376f, 0.6));
+  const rim = new THREE.Mesh(new THREE.RingGeometry(0.0026, 0.0037, 32), flat(0x1a2b5c, 0.9));
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0026, 24), flat(0xffffff, 0.96));
+  rim.position.z = 0.0002;
   dot.position.z = 0.0004;
-  group.add(ring, dot);
+  group.add(ring, rim, dot);
+  group.userData.ring = ring;
   group.renderOrder = 61;
   ring.renderOrder = 61;
-  dot.renderOrder = 62;
+  rim.renderOrder = 62;
+  dot.renderOrder = 63;
   group.visible = false;
   return group;
 }
@@ -249,6 +258,7 @@ export class XrScene {
       const region = this.panel.regionAt(hit.uv);
       pointer.region = region?.enabled ? region : null;
       pointer.cursor.visible = true;
+      pointer.cursor.userData.ring.visible = !pointer.region;
       pointer.cursor.position.copy(hit.point);
       pointer.cursor.quaternion.copy(this.panel.mesh.quaternion);
       pointer.cursor.translateZ(0.002);
