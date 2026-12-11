@@ -61,7 +61,6 @@ pub(crate) fn select_control(props: &SelectProps) -> Html {
     html! { <select ref={element} aria-label={props.label.clone()} disabled={props.disabled} onchange={props.onchange.clone()}>{for props.children.iter()}</select> }
 }
 use serde_json::{json, Value};
-use wasm_bindgen::JsCast;
 use web_sys::{HtmlElement, HtmlInputElement, HtmlSelectElement, HtmlTextAreaElement};
 use yew::prelude::*;
 
@@ -620,11 +619,12 @@ impl App {
     }
 
     fn render_ptt_button(&self, ctx: &Context<Self>) -> Html {
-        let pointer_down = ctx.link().callback(|event: PointerEvent| {
-            if let Some(target) = event
-                .current_target()
-                .and_then(|value| value.dyn_into::<web_sys::Element>().ok())
-            {
+        let button = self.voice_button.clone();
+        let pointer_down = ctx.link().callback(move |event: PointerEvent| {
+            // Capture on the button itself so the release reaches its
+            // pointerup. Yew delegates events to the app root, so the
+            // event's currentTarget is the root, not this button.
+            if let Some(target) = button.cast::<web_sys::Element>() {
                 let _ = target.set_pointer_capture(event.pointer_id());
             }
             Msg::RecordStart
